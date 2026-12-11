@@ -27,7 +27,7 @@ import {
   DEFAULT_DEMO_RECEIVER_ADDRESS,
   type VerifiedPaymentRecord,
 } from '@/lib/bscVerifier';
-import { auth } from '@/lib/firebaseBackup';
+import { auth, formatFirebaseAuthError } from '@/lib/firebaseBackup';
 import { useGateway } from './GatewayProvider';
 
 interface MerchantPortalSessionItem {
@@ -230,7 +230,7 @@ export function MerchantPortal() {
       }
       setMerchantToken(String(data.token));
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      setAuthError(formatFirebaseAuthError(err));
     } finally {
       setGoogleBusy(false);
     }

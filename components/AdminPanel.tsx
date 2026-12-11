@@ -37,7 +37,7 @@ import type {
   SanitizedAdminUser,
 } from '@/lib/adminStore';
 import type { VerifiedPaymentRecord } from '@/lib/bscVerifier';
-import { auth } from '@/lib/firebaseBackup';
+import { auth, formatFirebaseAuthError } from '@/lib/firebaseBackup';
 import { useGateway } from './GatewayProvider';
 
 interface AdminSessionSummary {
@@ -325,7 +325,7 @@ export function AdminPanel() {
       if (!res.ok) throw new Error(data.error || 'Google Admin sign-in denied.');
       setAdminToken(String(data.token));
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      setAuthError(formatFirebaseAuthError(err));
     } finally {
       setGoogleBusy(false);
     }
