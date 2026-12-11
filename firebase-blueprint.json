@@ -1,0 +1,116 @@
+{
+  "entities": {
+    "PaymentBackup": {
+      "title": "PaymentBackup",
+      "description": "Immutable Firebase Firestore backup record of a verified BSC BEP-20 payment from JAHID-X API v2.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the merchant/operator who owns this backup.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uniqueId": {
+          "type": "string",
+          "description": "Unique merchant order identifier.",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "merchantDomain": {
+          "type": "string",
+          "description": "Merchant domain associated with the verified order.",
+          "minLength": 2,
+          "maxLength": 128
+        },
+        "txHash": {
+          "type": "string",
+          "description": "BSC transaction hash (full or masked ledger identifier).",
+          "minLength": 10,
+          "maxLength": 96
+        },
+        "receiverAddress": {
+          "type": "string",
+          "description": "BSC receiver wallet address.",
+          "minLength": 10,
+          "maxLength": 64
+        },
+        "senderAddress": {
+          "type": "string",
+          "description": "BSC sender wallet address.",
+          "minLength": 4,
+          "maxLength": 64
+        },
+        "amount": {
+          "type": "string",
+          "description": "Verified payment amount string.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "token": {
+          "type": "string",
+          "description": "BEP-20 token or BNB symbol.",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "blockNumber": {
+          "type": "string",
+          "description": "Confirmed BNB Smart Chain block number.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": ["VERIFIED"],
+          "description": "Terminal verified settlement status."
+        },
+        "verificationEngine": {
+          "type": "string",
+          "description": "Verification engine identifier (JAHID-X API v2).",
+          "minLength": 2,
+          "maxLength": 48
+        },
+        "callbackStatus": {
+          "type": "string",
+          "enum": ["delivered", "failed", "none"],
+          "description": "Webhook callback delivery status."
+        },
+        "verifiedAt": {
+          "type": "string",
+          "description": "ISO timestamp when JAHID-X API v2 confirmed payment.",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore serverTimestamp when the backup document was written."
+        }
+      },
+      "required": [
+        "ownerId",
+        "uniqueId",
+        "merchantDomain",
+        "txHash",
+        "receiverAddress",
+        "senderAddress",
+        "amount",
+        "token",
+        "blockNumber",
+        "status",
+        "verificationEngine",
+        "callbackStatus",
+        "verifiedAt",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/payment_backups/{backupId}": {
+      "schema": { "$ref": "#/entities/PaymentBackup" },
+      "description": "Owner-scoped immutable Firestore backup archive of verified BEP-20 payment history."
+    }
+  }
+}

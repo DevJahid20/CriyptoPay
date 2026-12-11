@@ -1,0 +1,13 @@
+[
+  {
+    "id": "req_1796967979104_2105ab",
+    "timestamp": "2026-12-11T05:46:19.104Z",
+    "method": "POST",
+    "endpoint": "/api/payments/session",
+    "httpStatus": 200,
+    "outcome": "allowed",
+    "authMode": "public",
+    "clientIpMasked": "127.0.0.*",
+    "detail": "Request completed"
+  }
+]

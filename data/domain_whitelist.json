@@ -1,0 +1,20 @@
+[
+  {
+    "id": "wl_demo_local",
+    "domain": "demo.local",
+    "allowSubdomains": false,
+    "status": "active",
+    "notes": "Built-in sandbox demo checkout domain",
+    "addedBy": "system",
+    "createdAt": "2026-12-09T03:00:00.000Z"
+  },
+  {
+    "id": "wl_myshop_demo",
+    "domain": "myshop.com",
+    "allowSubdomains": true,
+    "status": "active",
+    "notes": "Default simulator & example merchant store domain",
+    "addedBy": "system",
+    "createdAt": "2026-12-09T03:00:00.000Z"
+  }
+]

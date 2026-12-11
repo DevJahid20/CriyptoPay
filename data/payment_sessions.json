@@ -1,0 +1,47 @@
+[
+  {
+    "sid": "ses_0f2abd2eea2ba1eb",
+    "uniqueId": "TEST-EIAOFY",
+    "receiverAddress": "0xEd9aEfc822042c7D7036d502E829497AD1122C6D",
+    "amount": "12.50",
+    "token": "USDT (BEP-20)",
+    "merchantName": "approved-merchant.com",
+    "merchantDomain": "approved-merchant.com",
+    "callbackUrl": "https://approved-merchant.com/cb",
+    "returnUrl": "https://approved-merchant.com/done",
+    "isDemo": false,
+    "sessionToken": "jxd_eyJzaWQiOiJzZXNfMGYyYWJkMmVlYTJiYTFlYiIsInVpZCI6IlRFU1QtRUlBT0ZZIiwiaWF0IjoxNzk2ODI4MzcxLCJleHAiOjE3OTY4MzE5NzF9.ssXolL85pllUZO0MoYgaePQjd3nRycW-oJ2ISkAHGSI",
+    "createdAt": "2026-12-09T14:59:31.324Z",
+    "expiresAt": "2026-12-09T15:59:31.000Z"
+  },
+  {
+    "sid": "ses_fdc68d5431945caa",
+    "uniqueId": "ORD-8141",
+    "receiverAddress": "0xEd9aEfc822042c7D7036d502E829497AD1122C6D",
+    "amount": "25.00",
+    "token": "USDT (BEP-20)",
+    "merchantName": "myshop.com",
+    "merchantDomain": "myshop.com",
+    "callbackUrl": "/api/demo/callback-receiver",
+    "returnUrl": "https://myshop.com/order-complete",
+    "isDemo": true,
+    "sessionToken": "jxd_eyJzaWQiOiJzZXNfZmRjNjhkNTQzMTk0NWNhYSIsInVpZCI6Ik9SRC04MTQxIiwiaWF0IjoxNzk2ODI3NjgzLCJleHAiOjE3OTY4MzEyODN9._1uDyVsHpDIYwa0BH6LvoqufkoPY6y6zj3d8CCxNL1A",
+    "createdAt": "2026-12-09T14:48:03.613Z",
+    "expiresAt": "2026-12-09T15:48:03.000Z"
+  },
+  {
+    "sid": "ses_f486e42db02fd804",
+    "uniqueId": "ORD-4246",
+    "receiverAddress": "0xEd9aEfc822042c7D7036d502E829497AD1122C6D",
+    "amount": "25.00",
+    "token": "USDT (BEP-20)",
+    "merchantName": "myshop.com",
+    "merchantDomain": "myshop.com",
+    "callbackUrl": "/api/demo/callback-receiver",
+    "returnUrl": "https://myshop.com/order-complete",
+    "isDemo": true,
+    "sessionToken": "jxd_eyJzaWQiOiJzZXNfZjQ4NmU0MmRiMDJmZDgwNCIsInVpZCI6Ik9SRC00MjQ2IiwiaWF0IjoxNzk2ODI3NjYwLCJleHAiOjE3OTY4MzEyNjB9.d3jRYDTRsy5wPdlrEgS6l9pLKN1h9hQ_DvqSXX6aaj8",
+    "createdAt": "2026-12-09T14:47:40.428Z",
+    "expiresAt": "2026-12-09T15:47:40.000Z"
+  }
+]

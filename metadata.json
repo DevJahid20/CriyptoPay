@@ -1,0 +1,8 @@
+{
+  "name": "BSC PayGate",
+  "description": "BEP-20 BSC payment verification checkout gateway powered by JAHID-X API v2 with signed payment sessions, webhook callbacks, and anti-replay protection.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

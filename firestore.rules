@@ -1,0 +1,128 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPaymentBackup(data) {
+      return data.keys().hasAll([
+        'ownerId',
+        'uniqueId',
+        'merchantDomain',
+        'txHash',
+        'receiverAddress',
+        'senderAddress',
+        'amount',
+        'token',
+        'blockNumber',
+        'status',
+        'verificationEngine',
+        'callbackStatus',
+        'verifiedAt',
+        'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId',
+        'uniqueId',
+        'merchantDomain',
+        'txHash',
+        'receiverAddress',
+        'senderAddress',
+        'amount',
+        'token',
+        'blockNumber',
+        'status',
+        'verificationEngine',
+        'callbackStatus',
+        'verifiedAt',
+        'createdAt'
+      ])
+      && data.ownerId is string
+      && data.ownerId == request.auth.uid
+      && data.ownerId.size() >= 1
+      && data.ownerId.size() <= 128
+      && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.uniqueId is string
+      && data.uniqueId.size() >= 2
+      && data.uniqueId.size() <= 64
+      && data.uniqueId.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.merchantDomain is string
+      && data.merchantDomain.size() >= 2
+      && data.merchantDomain.size() <= 128
+      && data.txHash is string
+      && data.txHash.size() >= 10
+      && data.txHash.size() <= 96
+      && data.receiverAddress is string
+      && data.receiverAddress.size() >= 10
+      && data.receiverAddress.size() <= 64
+      && data.senderAddress is string
+      && data.senderAddress.size() >= 4
+      && data.senderAddress.size() <= 64
+      && data.amount is string
+      && data.amount.size() >= 1
+      && data.amount.size() <= 32
+      && data.token is string
+      && data.token.size() >= 2
+      && data.token.size() <= 32
+      && data.blockNumber is string
+      && data.blockNumber.size() >= 1
+      && data.blockNumber.size() <= 32
+      && data.status == 'VERIFIED'
+      && data.verificationEngine is string
+      && data.verificationEngine.size() >= 2
+      && data.verificationEngine.size() <= 48
+      && data.callbackStatus in ['delivered', 'failed', 'none']
+      && data.verifiedAt is string
+      && data.verifiedAt.size() >= 10
+      && data.verifiedAt.size() <= 40
+      && data.createdAt is timestamp
+      && data.createdAt == request.time;
+    }
+
+    match /payment_backups/{backupId} {
+      allow get: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(backupId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn()
+        && isVerifiedEmail()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(backupId)
+        && isValidPaymentBackup(incoming());
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(backupId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}
