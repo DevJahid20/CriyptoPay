@@ -4,15 +4,17 @@ import {
   parseJsonBodySafe,
   requireAdminAuth,
   saveDomainWhitelist,
+  withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
 export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const state = getGatewayState();
-  const authCheck = requireAdminAuth(req, state);
-  if (!authCheck.ok) return authCheck.response;
+  return withApiErrorGuard(async () => {
+    const state = getGatewayState();
+    const authCheck = requireAdminAuth(req, state);
+    if (!authCheck.ok) return authCheck.response;
 
   const { id } = await context.params;
   const target = state.domainWhitelist.find((d) => d.id === id);
@@ -43,15 +45,17 @@ export async function PATCH(
 
   saveDomainWhitelist(state);
   return NextResponse.json({ entry: target });
+  });
 }
 
 export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const state = getGatewayState();
-  const authCheck = requireAdminAuth(req, state);
-  if (!authCheck.ok) return authCheck.response;
+  return withApiErrorGuard(async () => {
+    const state = getGatewayState();
+    const authCheck = requireAdminAuth(req, state);
+    if (!authCheck.ok) return authCheck.response;
 
   const { id } = await context.params;
   const exists = state.domainWhitelist.some((d) => d.id === id);
@@ -64,4 +68,5 @@ export async function DELETE(
   state.domainWhitelist = state.domainWhitelist.filter((d) => d.id !== id);
   saveDomainWhitelist(state);
   return NextResponse.json({ ok: true });
+  });
 }

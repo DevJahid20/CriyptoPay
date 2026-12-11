@@ -20,6 +20,7 @@ import {
   subscribeBackupAuth,
   type FirestorePaymentBackupDoc,
 } from '@/lib/firebaseBackup';
+import { parseJsonResponse } from '@/lib/httpClient';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Navbar } from './Navbar';
 
@@ -123,10 +124,13 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
         ? `/api/ledger?search=${encodeURIComponent(query)}`
         : '/api/ledger';
       const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        const records = Array.isArray(data.records)
-          ? (data.records as VerifiedPaymentRecord[])
+      const parsed = await parseJsonResponse<{ records?: VerifiedPaymentRecord[] }>(
+        res,
+        'Unable to load verified ledger.'
+      );
+      if (parsed.ok && parsed.data) {
+        const records = Array.isArray(parsed.data.records)
+          ? parsed.data.records
           : [];
         setLedger(records);
         return records;

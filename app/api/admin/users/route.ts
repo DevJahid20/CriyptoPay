@@ -13,14 +13,16 @@ import {
   parseJsonBodySafe,
   requireAdminAuth,
   saveAdminUsers,
+  withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
 export async function POST(req: NextRequest) {
-  const state = getGatewayState();
-  const authCheck = requireAdminAuth(req, state);
-  if (!authCheck.ok) return authCheck.response;
+  return withApiErrorGuard(async () => {
+    const state = getGatewayState();
+    const authCheck = requireAdminAuth(req, state);
+    if (!authCheck.ok) return authCheck.response;
 
-  const body = await parseJsonBodySafe(req);
+    const body = await parseJsonBodySafe(req);
   const name = String(body?.name || '').trim();
   const email = String(body?.email || '').trim().toLowerCase();
   const role = String(body?.role || 'merchant') as AdminUserRole;
@@ -95,4 +97,5 @@ export async function POST(req: NextRequest) {
   state.adminUsers = [newUser, ...state.adminUsers];
   saveAdminUsers(state);
   return NextResponse.json({ user: sanitizeAdminUser(newUser) }, { status: 201 });
+  });
 }

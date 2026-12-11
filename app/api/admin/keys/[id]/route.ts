@@ -5,15 +5,17 @@ import {
   requireAdminAuth,
   sanitizeMerchantKey,
   saveMerchantKeys,
+  withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
 export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const state = getGatewayState();
-  const authCheck = requireAdminAuth(req, state);
-  if (!authCheck.ok) return authCheck.response;
+  return withApiErrorGuard(async () => {
+    const state = getGatewayState();
+    const authCheck = requireAdminAuth(req, state);
+    if (!authCheck.ok) return authCheck.response;
 
   const { id } = await context.params;
   const target = state.merchantKeys.find((k) => k.id === id);
@@ -45,15 +47,17 @@ export async function PATCH(
 
   saveMerchantKeys(state);
   return NextResponse.json({ key: sanitizeMerchantKey(target) });
+  });
 }
 
 export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const state = getGatewayState();
-  const authCheck = requireAdminAuth(req, state);
-  if (!authCheck.ok) return authCheck.response;
+  return withApiErrorGuard(async () => {
+    const state = getGatewayState();
+    const authCheck = requireAdminAuth(req, state);
+    if (!authCheck.ok) return authCheck.response;
 
   const { id } = await context.params;
   const exists = state.merchantKeys.some((k) => k.id === id);
@@ -63,4 +67,5 @@ export async function DELETE(
   state.merchantKeys = state.merchantKeys.filter((k) => k.id !== id);
   saveMerchantKeys(state);
   return NextResponse.json({ ok: true });
+  });
 }

@@ -4,12 +4,16 @@ import {
   getGatewayState,
   requireMerchantPortalAuth,
   sanitizeMerchantKey,
+  withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: NextRequest) {
-  const state = getGatewayState();
-  const authCheck = requireMerchantPortalAuth(req, state);
-  if (!authCheck.ok) return authCheck.response;
+  return withApiErrorGuard(() => {
+    const state = getGatewayState();
+    const authCheck = requireMerchantPortalAuth(req, state);
+    if (!authCheck.ok) return authCheck.response;
 
   const me = authCheck.user;
   const myDomain = me.defaultMerchantDomain?.toLowerCase() || '';
@@ -67,5 +71,6 @@ export async function GET(req: NextRequest) {
         (r) => r.uniqueId.trim().toLowerCase() === s.uniqueId.trim().toLowerCase()
       ),
     })),
+  });
   });
 }

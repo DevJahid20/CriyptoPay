@@ -30,6 +30,7 @@ import {
   type MerchantInvoice,
   type VerifiedPaymentRecord,
 } from '@/lib/bscVerifier';
+import { parseJsonResponse } from '@/lib/httpClient';
 import { useGateway } from './GatewayProvider';
 
 interface CheckoutPageProps {
@@ -112,11 +113,9 @@ export function CheckoutPage({
   const loadDemoOrders = useCallback(async () => {
     try {
       const res = await fetch('/api/demo/orders');
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.orders)) {
-          setDemoOrders(data.orders);
-        }
+      const parsed = await parseJsonResponse<{ orders?: DemoOrderRecord[] }>(res);
+      if (parsed.ok && parsed.data && Array.isArray(parsed.data.orders)) {
+        setDemoOrders(parsed.data.orders);
       }
     } catch {
       // Ignore transient load error
@@ -147,10 +146,14 @@ export function CheckoutPage({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Unable to load payment session.');
+      const parsed = await parseJsonResponse<MerchantInvoice>(
+        res,
+        'Unable to load payment session.'
+      );
+      if (!parsed.ok || !parsed.data) {
+        throw new Error(parsed.error || 'Unable to load payment session.');
       }
+      const data = parsed.data;
       setInvoice(data);
       if (data.already_verified && data.existing_record) {
         setVerifiedReceipt(data.existing_record);
@@ -236,13 +239,17 @@ export function CheckoutPage({
           returnUrl: retCheck.url,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Could not create demo order.');
+      const parsed = await parseJsonResponse<{ order?: DemoOrderRecord }>(
+        res,
+        'Could not create demo order.'
+      );
+      if (!parsed.ok || !parsed.data?.order) {
+        throw new Error(parsed.error || 'Could not create demo order.');
       }
       await loadDemoOrders();
       onNavigate(
-        data.order.checkoutPath || `/pay/demo.local/${encodeURIComponent(cleanId)}`
+        parsed.data.order.checkoutPath ||
+          `/pay/demo.local/${encodeURIComponent(cleanId)}`
       );
     } catch (err) {
       setDemoCreateError(
@@ -305,26 +312,31 @@ export function CheckoutPage({
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
+      const parsed = await parseJsonResponse<{
+        error?: string;
+        existingRecord?: VerifiedPaymentRecord;
+        record?: VerifiedPaymentRecord;
+        callbackPayload?: CallbackWebhookPayload;
+      }>(res, 'Payment verification failed via JAHID-X API v2.');
       if (res.status === 409) {
         setIsConflict(true);
         setVerifyError(
-          data.error || 'This Order ID or Transaction Hash has already been verified.'
+          parsed.error || 'This Order ID or Transaction Hash has already been verified.'
         );
-        if (data.existingRecord) {
-          setVerifiedReceipt(data.existingRecord);
+        if (parsed.data?.existingRecord) {
+          setVerifiedReceipt(parsed.data.existingRecord);
         }
         return;
       }
 
-      if (!res.ok) {
+      if (!parsed.ok || !parsed.data?.record) {
         throw new Error(
-          data.error || 'Payment verification failed via JAHID-X API v2.'
+          parsed.error || 'Payment verification failed via JAHID-X API v2.'
         );
       }
 
-      setVerifiedReceipt(data.record);
-      setCallbackPayload(data.callbackPayload || null);
+      setVerifiedReceipt(parsed.data.record);
+      setCallbackPayload(parsed.data.callbackPayload || null);
       void handlePaymentVerified();
     } catch (err) {
       setVerifyError(

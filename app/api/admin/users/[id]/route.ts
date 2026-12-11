@@ -12,15 +12,17 @@ import {
   requireAdminAuth,
   saveAdminUsers,
   saveMerchantKeys,
+  withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
 export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const state = getGatewayState();
-  const authCheck = requireAdminAuth(req, state);
-  if (!authCheck.ok) return authCheck.response;
+  return withApiErrorGuard(async () => {
+    const state = getGatewayState();
+    const authCheck = requireAdminAuth(req, state);
+    if (!authCheck.ok) return authCheck.response;
 
   const { id } = await context.params;
   const target = state.adminUsers.find((u) => u.id === id);
@@ -117,15 +119,17 @@ export async function PATCH(
   target.status = nextStatus;
   saveAdminUsers(state);
   return NextResponse.json({ user: sanitizeAdminUser(target) });
+  });
 }
 
 export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const state = getGatewayState();
-  const authCheck = requireAdminAuth(req, state);
-  if (!authCheck.ok) return authCheck.response;
+  return withApiErrorGuard(async () => {
+    const state = getGatewayState();
+    const authCheck = requireAdminAuth(req, state);
+    if (!authCheck.ok) return authCheck.response;
 
   const { id } = await context.params;
   const target = state.adminUsers.find((u) => u.id === id);
@@ -163,4 +167,5 @@ export async function DELETE(
   }
 
   return NextResponse.json({ ok: true });
+  });
 }

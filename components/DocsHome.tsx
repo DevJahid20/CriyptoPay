@@ -38,6 +38,8 @@ import {
   type DocSnippetTab,
   type PromptTargetStack,
 } from '@/lib/bscVerifier';
+import { parseJsonResponse } from '@/lib/httpClient';
+import { FirebaseAuthAlert } from './FirebaseAuthAlert';
 import { useGateway } from './GatewayProvider';
 
 interface DemoCallbackLogEntry {
@@ -184,11 +186,11 @@ export function DocsHome() {
   const loadCallbackLogs = useCallback(async () => {
     try {
       const res = await fetch('/api/demo/callbacks');
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.callbacks)) {
-          setCallbackLogs(data.callbacks);
-        }
+      const parsed = await parseJsonResponse<{ callbacks?: DemoCallbackLogEntry[] }>(
+        res
+      );
+      if (parsed.ok && parsed.data && Array.isArray(parsed.data.callbacks)) {
+        setCallbackLogs(parsed.data.callbacks);
       }
     } catch {
       // ignore transient callback fetch error
@@ -286,11 +288,14 @@ export function DocsHome() {
           return_url: retCheck.url,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to create signed checkout session.');
+      const parsed = await parseJsonResponse<SimulateCreateResponse>(
+        res,
+        'Failed to create signed checkout session.'
+      );
+      if (!parsed.ok || !parsed.data) {
+        throw new Error(parsed.error || 'Failed to create signed checkout session.');
       }
-      setSimResult(data as SimulateCreateResponse);
+      setSimResult(parsed.data);
     } catch (err) {
       setSimErr(err instanceof Error ? err.message : 'Request failed.');
     } finally {
@@ -852,10 +857,15 @@ export function DocsHome() {
                         returnUrl: retCheck.url,
                       }),
                     });
-                    const data = await res.json();
-                    if (!res.ok) throw new Error(data.error || 'Could not create demo order.');
+                    const parsed = await parseJsonResponse<{
+                      order?: { checkoutPath?: string };
+                    }>(res, 'Could not create demo order.');
+                    if (!parsed.ok || !parsed.data?.order) {
+                      throw new Error(parsed.error || 'Could not create demo order.');
+                    }
                     onNavigate(
-                      data.order.checkoutPath || `/pay/demo.local/${encodeURIComponent(id)}`
+                      parsed.data.order.checkoutPath ||
+                        `/pay/demo.local/${encodeURIComponent(id)}`
                     );
                   } catch (err) {
                     setDemoCreateErr(
@@ -1709,9 +1719,7 @@ export function DocsHome() {
                 <p className="mt-3 text-xs font-medium text-emerald-700">{backupStatusMsg}</p>
               )}
               {backupErrorMsg && (
-                <p role="alert" className="mt-3 text-xs font-medium text-red-700">
-                  {backupErrorMsg}
-                </p>
+                <FirebaseAuthAlert error={backupErrorMsg} className="mt-3" />
               )}
 
               {backupUser && (

@@ -180,7 +180,7 @@ export function sanitizeDomain(raw: string): { ok: boolean; domain: string; erro
     return { ok: false, domain: '', error: 'Private or local network hosts are not allowed.' };
   }
 
-  if (!/^[a-z0-9.-]+\.[a-z]{2,}(:\d{1,5})?$/.test(candidate)) {
+  if (candidate.includes('..') || !/^[a-z0-9.-]+\.[a-z]{2,}(:\d{1,5})?$/.test(candidate)) {
     return {
       ok: false,
       domain: '',

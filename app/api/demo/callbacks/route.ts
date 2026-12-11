@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
-import { getGatewayState } from '@/lib/gatewayServer';
+import { getGatewayState, withApiErrorGuard } from '@/lib/gatewayServer';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const state = getGatewayState();
-  return NextResponse.json({ callbacks: state.demoCallbacks });
+  return withApiErrorGuard(() => {
+    const state = getGatewayState();
+    return NextResponse.json({ callbacks: state.demoCallbacks });
+  });
 }

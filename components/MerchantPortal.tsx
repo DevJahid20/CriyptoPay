@@ -28,6 +28,8 @@ import {
   type VerifiedPaymentRecord,
 } from '@/lib/bscVerifier';
 import { auth, formatFirebaseAuthError } from '@/lib/firebaseBackup';
+import { parseJsonResponse } from '@/lib/httpClient';
+import { FirebaseAuthAlert } from './FirebaseAuthAlert';
 import { useGateway } from './GatewayProvider';
 
 interface MerchantPortalSessionItem {
@@ -141,17 +143,20 @@ export function MerchantPortal() {
         const res = await fetch('/api/merchant-portal/overview', {
           headers: { Authorization: `Bearer ${tok}` },
         });
-        const data = await res.json();
-        if (!res.ok) {
+        const parsed = await parseJsonResponse<MerchantPortalOverview>(
+          res,
+          'Unable to load merchant dashboard.'
+        );
+        if (!parsed.ok || !parsed.data) {
           if (res.status === 401 || res.status === 403) {
             setMerchantToken('');
             setOverview(null);
-            setAuthError(data.error || 'Merchant session expired.');
+            setAuthError(parsed.error || 'Merchant session expired.');
             return;
           }
-          throw new Error(data.error || 'Unable to load merchant dashboard.');
+          throw new Error(parsed.error || 'Unable to load merchant dashboard.');
         }
-        const typed = data as MerchantPortalOverview;
+        const typed = parsed.data;
         setOverview(typed);
         setProfileName(typed.me.name || '');
         setMerchantName(typed.me.merchantName || typed.me.name || '');
@@ -196,12 +201,15 @@ export function MerchantPortal() {
           password: loginPassword,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Merchant sign-in failed.');
+      const parsed = await parseJsonResponse<{ token?: string }>(
+        res,
+        'Merchant sign-in failed.'
+      );
+      if (!parsed.ok || !parsed.data?.token) {
+        throw new Error(parsed.error || 'Merchant sign-in failed.');
       }
       setLoginPassword('');
-      setMerchantToken(String(data.token));
+      setMerchantToken(String(parsed.data.token));
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Sign-in failed.');
     } finally {
@@ -222,13 +230,16 @@ export function MerchantPortal() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const parsed = await parseJsonResponse<{ token?: string }>(
+        res,
+        'Google sign-in not authorized for Merchant Portal.'
+      );
+      if (!parsed.ok || !parsed.data?.token) {
         throw new Error(
-          data.error || 'Google sign-in not authorized for Merchant Portal.'
+          parsed.error || 'Google sign-in not authorized for Merchant Portal.'
         );
       }
-      setMerchantToken(String(data.token));
+      setMerchantToken(String(parsed.data.token));
     } catch (err) {
       setAuthError(formatFirebaseAuthError(err));
     } finally {
@@ -256,13 +267,16 @@ export function MerchantPortal() {
           newPassword: newPassword || undefined,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Could not save merchant profile.');
+      const parsed = await parseJsonResponse<{ user?: { merchantName?: string } }>(
+        res,
+        'Could not save merchant profile.'
+      );
+      if (!parsed.ok || !parsed.data?.user) {
+        throw new Error(parsed.error || 'Could not save merchant profile.');
       }
       setNewPassword('');
       setNoticeMsg(
-        `Saved Merchant Name "${data.user.merchantName}" & store settings.`
+        `Saved Merchant Name "${parsed.data.user.merchantName}" & store settings.`
       );
       await loadOverview();
     } catch (err) {
@@ -295,13 +309,18 @@ export function MerchantPortal() {
           returnUrl: orderReturnUrl.trim(),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Unable to generate payment link.');
+      const parsed = await parseJsonResponse<{
+        pay_url?: string;
+        merchantName?: string;
+      }>(res, 'Unable to generate payment link.');
+      if (!parsed.ok || !parsed.data?.pay_url) {
+        throw new Error(parsed.error || 'Unable to generate payment link.');
       }
-      setCreatedPayUrl(String(data.pay_url));
+      setCreatedPayUrl(String(parsed.data.pay_url));
       setOrderId(randomOrderId());
-      setNoticeMsg(`Generated signed checkout URL for "${data.merchantName}".`);
+      setNoticeMsg(
+        `Generated signed checkout URL for "${parsed.data.merchantName || 'Merchant'}".`
+      );
       await loadOverview();
     } catch (err) {
       setErrorMsg(
@@ -329,11 +348,17 @@ export function MerchantPortal() {
           allowedDomain: newKeyDomain.trim() || undefined,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Unable to create Merchant API key.');
+      const parsed = await parseJsonResponse<{
+        key?: { label: string };
+        plainKey?: string;
+      }>(res, 'Unable to create Merchant API key.');
+      if (!parsed.ok || !parsed.data?.key || !parsed.data.plainKey) {
+        throw new Error(parsed.error || 'Unable to create Merchant API key.');
       }
-      setNewlyIssuedKey({ label: data.key.label, plainKey: data.plainKey });
+      setNewlyIssuedKey({
+        label: parsed.data.key.label,
+        plainKey: parsed.data.plainKey,
+      });
       setNewKeyLabel('');
       setNoticeMsg('Issued new Merchant API key. Copy the secret key now.');
       await loadOverview();
@@ -359,11 +384,14 @@ export function MerchantPortal() {
           body: JSON.stringify({ status: 'revoked' }),
         }
       );
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Unable to revoke key.');
+      const parsed = await parseJsonResponse<{ key?: { label: string } }>(
+        res,
+        'Unable to revoke key.'
+      );
+      if (!parsed.ok || !parsed.data?.key) {
+        throw new Error(parsed.error || 'Unable to revoke key.');
       }
-      setNoticeMsg(`Revoked key "${data.key.label}".`);
+      setNoticeMsg(`Revoked key "${parsed.data.key.label}".`);
       await loadOverview();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to revoke key.');
@@ -506,9 +534,11 @@ export function MerchantPortal() {
           </div>
 
           {authError && (
-            <p role="alert" className="mt-4 text-sm font-medium text-red-700">
-              {authError}
-            </p>
+            <FirebaseAuthAlert
+              error={authError}
+              alternativeHint="Registered Email + Portal Password sign-in above works immediately without Google Sign-In."
+              className="mt-4"
+            />
           )}
         </section>
 

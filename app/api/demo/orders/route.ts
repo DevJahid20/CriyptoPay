@@ -7,26 +7,31 @@ import {
   runWithGatewayAudit,
   saveDemoOrders,
   savePaymentSessions,
+  withApiErrorGuard,
   type DemoOrderRecord,
   type PaymentSessionRecord,
 } from '@/lib/gatewayServer';
 import { createSignedSessionToken } from '@/lib/security';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
-  const state = getGatewayState();
-  const verifiedIds = new Set(
-    state.ledger.map((r) => r.uniqueId.trim().toLowerCase())
-  );
-  const enriched = state.demoOrders.map((order) => ({
-    ...order,
-    verified: verifiedIds.has(order.uniqueId.trim().toLowerCase()),
-    checkoutPath: order.sessionToken
-      ? `/pay/s/${encodeURIComponent(order.sessionToken)}`
-      : `/pay/demo.local/${encodeURIComponent(order.uniqueId)}`,
-  }));
-  return NextResponse.json({
-    defaultReceiverAddress: DEMO_RECEIVER_ADDRESS,
-    orders: enriched,
+  return withApiErrorGuard(() => {
+    const state = getGatewayState();
+    const verifiedIds = new Set(
+      state.ledger.map((r) => r.uniqueId.trim().toLowerCase())
+    );
+    const enriched = state.demoOrders.map((order) => ({
+      ...order,
+      verified: verifiedIds.has(order.uniqueId.trim().toLowerCase()),
+      checkoutPath: order.sessionToken
+        ? `/pay/s/${encodeURIComponent(order.sessionToken)}`
+        : `/pay/demo.local/${encodeURIComponent(order.uniqueId)}`,
+    }));
+    return NextResponse.json({
+      defaultReceiverAddress: DEMO_RECEIVER_ADDRESS,
+      orders: enriched,
+    });
   });
 }
 

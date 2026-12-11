@@ -275,9 +275,9 @@ export async function POST(req: NextRequest) {
         record.callbackHttpCode = 200;
         record.callbackDeliveredAt = entry.receivedAt;
       } else {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
         try {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 8000);
           const cbRes = await fetch(cbValidation.url, {
             method: 'POST',
             headers: {
@@ -289,7 +289,6 @@ export async function POST(req: NextRequest) {
             body: rawBody,
             signal: controller.signal,
           });
-          clearTimeout(timer);
           record.callbackHttpCode = cbRes.status;
           record.callbackDeliveredAt = new Date().toISOString();
           record.callbackStatus = cbRes.ok ? 'delivered' : 'failed';
@@ -300,6 +299,8 @@ export async function POST(req: NextRequest) {
           record.callbackStatus = 'failed';
           record.callbackError =
             cbErr instanceof Error ? cbErr.message : 'Callback webhook request failed.';
+        } finally {
+          clearTimeout(timer);
         }
       }
     }

@@ -11,12 +11,14 @@ import {
   requireMerchantPortalAuth,
   sanitizeMerchantKey,
   saveMerchantKeys,
+  withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
 export async function POST(req: NextRequest) {
-  const state = getGatewayState();
-  const authCheck = requireMerchantPortalAuth(req, state);
-  if (!authCheck.ok) return authCheck.response;
+  return withApiErrorGuard(async () => {
+    const state = getGatewayState();
+    const authCheck = requireMerchantPortalAuth(req, state);
+    if (!authCheck.ok) return authCheck.response;
 
   const me = authCheck.user;
   if (me.role === 'viewer') {
@@ -70,4 +72,5 @@ export async function POST(req: NextRequest) {
     },
     { status: 201 }
   );
+  });
 }

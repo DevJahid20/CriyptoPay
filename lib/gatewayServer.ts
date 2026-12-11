@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import {
@@ -31,7 +32,50 @@ import {
   type MerchantPortalClaims,
 } from './security';
 
-export const DATA_DIR = path.resolve(process.cwd(), 'data');
+export const REPO_DATA_DIR = path.resolve(process.cwd(), 'data');
+
+function isDirectoryWritable(dir: string): boolean {
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const probe = path.join(dir, `.write_probe_${process.pid}_${Date.now()}`);
+    fs.writeFileSync(probe, 'ok', 'utf-8');
+    fs.unlinkSync(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveWritableDataDir(): string {
+  const candidates = [
+    process.env.JAHID_X_DATA_DIR?.trim(),
+    REPO_DATA_DIR,
+    path.join(os.tmpdir(), 'bsc-paygate-data'),
+  ].filter((v): v is string => Boolean(v));
+
+  for (const dir of candidates) {
+    if (isDirectoryWritable(dir)) {
+      if (dir !== REPO_DATA_DIR && fs.existsSync(REPO_DATA_DIR)) {
+        try {
+          for (const entry of fs.readdirSync(REPO_DATA_DIR)) {
+            if (!entry.endsWith('.json')) continue;
+            const src = path.join(REPO_DATA_DIR, entry);
+            const dest = path.join(dir, entry);
+            if (!fs.existsSync(dest) && fs.statSync(src).isFile()) {
+              fs.copyFileSync(src, dest);
+            }
+          }
+        } catch {
+          // ignore seed copy errors
+        }
+      }
+      return dir;
+    }
+  }
+  return REPO_DATA_DIR;
+}
+
+export const DATA_DIR = resolveWritableDataDir();
 export const LEDGER_FILE = path.join(DATA_DIR, 'verified_ledger.json');
 export const DEMO_ORDERS_FILE = path.join(DATA_DIR, 'demo_orders.json');
 export const DEMO_CALLBACKS_FILE = path.join(DATA_DIR, 'demo_callbacks.json');
@@ -117,14 +161,26 @@ const globalForGateway = globalThis as typeof globalThis & {
 
 function readJsonStore<T>(filePath: string, fallback: T): T {
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
     if (!fs.existsSync(filePath)) {
-      fs.writeFileSync(filePath, JSON.stringify(fallback, null, 2), 'utf-8');
+      const repoFallbackPath = path.join(REPO_DATA_DIR, path.basename(filePath));
+      if (repoFallbackPath !== filePath && fs.existsSync(repoFallbackPath)) {
+        const repoRaw = fs.readFileSync(repoFallbackPath, 'utf-8');
+        if (repoRaw.trim()) {
+          return JSON.parse(repoRaw) as T;
+        }
+      }
+      try {
+        if (!fs.existsSync(DATA_DIR)) {
+          fs.mkdirSync(DATA_DIR, { recursive: true });
+        }
+        fs.writeFileSync(filePath, JSON.stringify(fallback, null, 2), 'utf-8');
+      } catch {
+        // Ignore read-only write errors when initializing defaults
+      }
       return fallback;
     }
     const raw = fs.readFileSync(filePath, 'utf-8');
+    if (!raw.trim()) return fallback;
     const parsed = JSON.parse(raw);
     return parsed as T;
   } catch {
@@ -133,10 +189,18 @@ function readJsonStore<T>(filePath: string, fallback: T): T {
 }
 
 export function writeJsonStore(filePath: string, value: unknown): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  try {
+    const dir = path.dirname(filePath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    fs.writeFileSync(filePath, JSON.stringify(value, null, 2), 'utf-8');
+  } catch (err) {
+    console.warn(
+      `[BSC PayGate] Unable to persist ${path.basename(filePath)} to disk:`,
+      err instanceof Error ? err.message : String(err)
+    );
   }
-  fs.writeFileSync(filePath, JSON.stringify(value, null, 2), 'utf-8');
 }
 
 function ensureDataStore(): VerifiedPaymentRecord[] {
@@ -276,15 +340,19 @@ function ensureRequestLogsStore(): GatewayRequestLogEntry[] {
 }
 
 function readAdminAuthRecord(): AdminPasscodeRecord | null {
-  try {
-    if (!fs.existsSync(ADMIN_AUTH_FILE)) return null;
-    const raw = fs.readFileSync(ADMIN_AUTH_FILE, 'utf-8');
-    const parsed = JSON.parse(raw) as AdminPasscodeRecord;
-    if (parsed && parsed.salt && parsed.hash) return parsed;
-    return null;
-  } catch {
-    return null;
+  const candidates = [ADMIN_AUTH_FILE, path.join(REPO_DATA_DIR, 'admin_auth.json')];
+  for (const candidate of candidates) {
+    try {
+      if (!fs.existsSync(candidate)) continue;
+      const raw = fs.readFileSync(candidate, 'utf-8');
+      if (!raw.trim()) continue;
+      const parsed = JSON.parse(raw) as AdminPasscodeRecord;
+      if (parsed && parsed.salt && parsed.hash) return parsed;
+    } catch {
+      // try next candidate
+    }
   }
+  return null;
 }
 
 function getFirebaseProjectId(): string {
@@ -459,20 +527,24 @@ async function fetchGoogleSecureTokenCerts(
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 7000);
-  const res = await fetch(
-    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com',
-    { signal: controller.signal }
-  );
-  clearTimeout(timer);
-  if (!res.ok) {
-    throw new Error(`Unable to fetch Google Auth certificates (HTTP ${res.status}).`);
+  try {
+    const res = await fetch(
+      'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com',
+      { signal: controller.signal }
+    );
+    if (!res.ok) {
+      throw new Error(`Unable to fetch Google Auth certificates (HTTP ${res.status}).`);
+    }
+    const raw = await res.text();
+    const certs = (raw.trim() ? JSON.parse(raw) : {}) as Record<string, string>;
+    const cacheControl = res.headers.get('cache-control') || '';
+    const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
+    const ttlMs = maxAgeMatch ? Math.min(Number(maxAgeMatch[1]) * 1000, 3_600_000) : 600_000;
+    state.cachedGoogleCerts = { certs, expiresAtMs: Date.now() + ttlMs };
+    return certs;
+  } finally {
+    clearTimeout(timer);
   }
-  const certs = (await res.json()) as Record<string, string>;
-  const cacheControl = res.headers.get('cache-control') || '';
-  const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
-  const ttlMs = maxAgeMatch ? Math.min(Number(maxAgeMatch[1]) * 1000, 3_600_000) : 600_000;
-  state.cachedGoogleCerts = { certs, expiresAtMs: Date.now() + ttlMs };
-  return certs;
 }
 
 function decodeBase64UrlJson<T>(segment: string): T {
@@ -560,29 +632,45 @@ export async function verifyFirebaseGoogleIdToken(
   }
 }
 
+async function parseUpstreamJsonSafe<T = any>(
+  res: Response,
+  label: string
+): Promise<T> {
+  const raw = await res.text();
+  if (!raw.trim()) {
+    throw new Error(`${label} returned an empty response (HTTP ${res.status}).`);
+  }
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    throw new Error(`${label} returned an invalid non-JSON response (HTTP ${res.status}).`);
+  }
+}
+
 async function callBscRpc(method: string, params: unknown[]): Promise<any> {
   let lastError: Error | null = null;
   for (const url of BSC_RPC_URLS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7000);
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
         signal: controller.signal,
       });
-      clearTimeout(timer);
       if (!res.ok) {
         throw new Error(`JAHID-X API v2 node HTTP ${res.status}`);
       }
-      const data = await res.json();
+      const data = await parseUpstreamJsonSafe(res, 'JAHID-X API v2 node');
       if (data.error) {
         throw new Error(data.error.message || 'JAHID-X API v2 node returned an error');
       }
       return data.result;
     } catch (err) {
       lastError = err instanceof Error ? err : new Error('JAHID-X API v2 request failed');
+    } finally {
+      clearTimeout(timer);
     }
   }
   throw lastError || new Error('Unable to reach BNB Smart Chain via JAHID-X API v2.');
@@ -599,18 +687,32 @@ export async function fetchBscTransactionViaJahidX(txHash: string): Promise<{
     const base = `https://api.bscscan.com/v2/api?chainid=56&module=proxy&apikey=${encodeURIComponent(
       apiKey
     )}`;
-    const [receiptRes, txRes] = await Promise.all([
-      fetch(`${base}&action=eth_getTransactionReceipt&txhash=${encodeURIComponent(txHash)}`),
-      fetch(`${base}&action=eth_getTransactionByHash&txhash=${encodeURIComponent(txHash)}`),
-    ]);
-    const receiptJson = await receiptRes.json();
-    const txJson = await txRes.json();
-    if (receiptJson?.result && typeof receiptJson.result === 'object') {
-      return {
-        receipt: receiptJson.result,
-        tx: txJson?.result || null,
-        engine: 'JAHID-X API v2',
-      };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    try {
+      const [receiptRes, txRes] = await Promise.all([
+        fetch(`${base}&action=eth_getTransactionReceipt&txhash=${encodeURIComponent(txHash)}`, {
+          signal: controller.signal,
+        }),
+        fetch(`${base}&action=eth_getTransactionByHash&txhash=${encodeURIComponent(txHash)}`, {
+          signal: controller.signal,
+        }),
+      ]);
+      if (receiptRes.ok && txRes.ok) {
+        const receiptJson = await parseUpstreamJsonSafe(receiptRes, 'Explorer receipt');
+        const txJson = await parseUpstreamJsonSafe(txRes, 'Explorer tx');
+        if (receiptJson?.result && typeof receiptJson.result === 'object') {
+          return {
+            receipt: receiptJson.result,
+            tx: txJson?.result || null,
+            engine: 'JAHID-X API v2',
+          };
+        }
+      }
+    } catch {
+      // Fall through cleanly to direct BNB Smart Chain JSON-RPC nodes
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -629,17 +731,16 @@ export async function fetchMerchantDomainInvoice(
   | { ok: true; invoice: MerchantInvoice }
   | { ok: false; status: number; error: string }
 > {
+  const targetUrl = `https://${domain}/api.php`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const targetUrl = `https://${domain}/api.php`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
     const upstream = await fetch(targetUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ unique_id: uniqueId }),
       signal: controller.signal,
     });
-    clearTimeout(timer);
 
     if (!upstream.ok) {
       return {
@@ -649,7 +750,7 @@ export async function fetchMerchantDomainInvoice(
       };
     }
 
-    const data = await upstream.json();
+    const data = await parseUpstreamJsonSafe(upstream, `Merchant API (${targetUrl})`);
     const receiverAddress = String(
       data.receiver_bsc_address || data['reciver-bsc-adress'] || data.receiverAddress || ''
     ).trim();
@@ -698,6 +799,8 @@ export async function fetchMerchantDomainInvoice(
         ? err.message
         : 'Could not reach merchant /api.php endpoint.';
     return { ok: false, status: 502, error: message };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -1029,6 +1132,21 @@ export function handleCreatePaymentSession(
   );
 }
 
+export async function withApiErrorGuard(
+  handler: () => Promise<NextResponse> | NextResponse
+): Promise<NextResponse> {
+  try {
+    return await handler();
+  } catch (err) {
+    console.error('[BSC PayGate API Error]', err);
+    const message =
+      err instanceof Error && err.message
+        ? err.message
+        : 'Unexpected internal server error.';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
 export async function runWithGatewayAudit(
   req: NextRequest,
   endpointPath: string,
@@ -1036,7 +1154,17 @@ export async function runWithGatewayAudit(
 ): Promise<NextResponse> {
   const state = getGatewayState();
   const body = await parseJsonBodySafe(req);
-  const res = await handler(body, state);
+  let res: NextResponse;
+  try {
+    res = await handler(body, state);
+  } catch (err) {
+    console.error(`[BSC PayGate ${endpointPath}]`, err);
+    const message =
+      err instanceof Error && err.message
+        ? err.message
+        : 'Unexpected internal gateway error.';
+    res = NextResponse.json({ error: message }, { status: 500 });
+  }
 
   try {
     let resJson: Record<string, any> | null = null;

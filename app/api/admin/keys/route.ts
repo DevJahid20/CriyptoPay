@@ -11,12 +11,14 @@ import {
   requireAdminAuth,
   sanitizeMerchantKey,
   saveMerchantKeys,
+  withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
 export async function POST(req: NextRequest) {
-  const state = getGatewayState();
-  const authCheck = requireAdminAuth(req, state);
-  if (!authCheck.ok) return authCheck.response;
+  return withApiErrorGuard(async () => {
+    const state = getGatewayState();
+    const authCheck = requireAdminAuth(req, state);
+    if (!authCheck.ok) return authCheck.response;
 
   const body = await parseJsonBodySafe(req);
   const label = String(body?.label || '').trim();
@@ -78,4 +80,5 @@ export async function POST(req: NextRequest) {
     },
     { status: 201 }
   );
+  });
 }

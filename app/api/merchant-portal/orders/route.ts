@@ -8,14 +8,16 @@ import {
   parseJsonBodySafe,
   requireMerchantPortalAuth,
   savePaymentSessions,
+  withApiErrorGuard,
   type PaymentSessionRecord,
 } from '@/lib/gatewayServer';
 import { createSignedSessionToken } from '@/lib/security';
 
 export async function POST(req: NextRequest) {
-  const state = getGatewayState();
-  const authCheck = requireMerchantPortalAuth(req, state);
-  if (!authCheck.ok) return authCheck.response;
+  return withApiErrorGuard(async () => {
+    const state = getGatewayState();
+    const authCheck = requireMerchantPortalAuth(req, state);
+    if (!authCheck.ok) return authCheck.response;
 
   const me = authCheck.user;
   const body = await parseJsonBodySafe(req);
@@ -124,4 +126,5 @@ export async function POST(req: NextRequest) {
     },
     { status: 201 }
   );
+  });
 }

@@ -1,4 +1,7 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 export interface SignedSessionClaims {
   sid: string;
@@ -11,14 +14,52 @@ const globalForSecret = globalThis as typeof globalThis & {
   __jahidXRuntimeFallbackSecret?: string;
 };
 
-if (!globalForSecret.__jahidXRuntimeFallbackSecret) {
-  globalForSecret.__jahidXRuntimeFallbackSecret = crypto.randomBytes(32).toString('hex');
+function loadOrCreatePersistentFallbackSecret(): string {
+  if (globalForSecret.__jahidXRuntimeFallbackSecret) {
+    return globalForSecret.__jahidXRuntimeFallbackSecret;
+  }
+
+  const candidateDirs = [
+    process.env.JAHID_X_DATA_DIR?.trim(),
+    path.resolve(process.cwd(), 'data'),
+    path.join(os.tmpdir(), 'bsc-paygate-data'),
+  ].filter((v): v is string => Boolean(v));
+
+  for (const dir of candidateDirs) {
+    try {
+      const secretFile = path.join(dir, '.gateway_secret');
+      if (fs.existsSync(secretFile)) {
+        const existing = fs.readFileSync(secretFile, 'utf8').trim();
+        if (existing.length >= 32) {
+          globalForSecret.__jahidXRuntimeFallbackSecret = existing;
+          return existing;
+        }
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+
+  const generated = crypto.randomBytes(32).toString('hex');
+  for (const dir of candidateDirs) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const secretFile = path.join(dir, '.gateway_secret');
+      fs.writeFileSync(secretFile, generated, { encoding: 'utf8', mode: 0o600 });
+      break;
+    } catch {
+      // try next candidate
+    }
+  }
+
+  globalForSecret.__jahidXRuntimeFallbackSecret = generated;
+  return generated;
 }
 
 function getSessionSecret(): string {
   return (
     process.env.JAHID_X_SESSION_SECRET?.trim() ||
-    globalForSecret.__jahidXRuntimeFallbackSecret!
+    loadOrCreatePersistentFallbackSecret()
   );
 }
 

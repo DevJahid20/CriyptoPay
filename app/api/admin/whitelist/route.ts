@@ -6,12 +6,14 @@ import {
   parseJsonBodySafe,
   requireAdminAuth,
   saveDomainWhitelist,
+  withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
 export async function POST(req: NextRequest) {
-  const state = getGatewayState();
-  const authCheck = requireAdminAuth(req, state);
-  if (!authCheck.ok) return authCheck.response;
+  return withApiErrorGuard(async () => {
+    const state = getGatewayState();
+    const authCheck = requireAdminAuth(req, state);
+    if (!authCheck.ok) return authCheck.response;
 
   const body = await parseJsonBodySafe(req);
   const rawDomain = String(body?.domain || '').trim();
@@ -49,4 +51,5 @@ export async function POST(req: NextRequest) {
   state.domainWhitelist = [entry, ...state.domainWhitelist];
   saveDomainWhitelist(state);
   return NextResponse.json({ entry }, { status: 201 });
+  });
 }

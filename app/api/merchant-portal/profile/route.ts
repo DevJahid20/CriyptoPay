@@ -7,12 +7,14 @@ import {
   requireMerchantPortalAuth,
   saveAdminUsers,
   savePaymentSessions,
+  withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
 export async function PATCH(req: NextRequest) {
-  const state = getGatewayState();
-  const authCheck = requireMerchantPortalAuth(req, state);
-  if (!authCheck.ok) return authCheck.response;
+  return withApiErrorGuard(async () => {
+    const state = getGatewayState();
+    const authCheck = requireMerchantPortalAuth(req, state);
+    if (!authCheck.ok) return authCheck.response;
 
   const me = authCheck.user;
   const body = await parseJsonBodySafe(req);
@@ -88,4 +90,5 @@ export async function PATCH(req: NextRequest) {
   }
 
   return NextResponse.json({ user: sanitizeAdminUser(me) });
+  });
 }

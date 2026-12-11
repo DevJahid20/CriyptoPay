@@ -185,7 +185,7 @@ export function normalizeWhitelistDomain(raw: string): {
     };
   }
 
-  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(trimmed)) {
+  if (trimmed.includes('..') || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(trimmed)) {
     return {
       ok: false,
       domain: '',

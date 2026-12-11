@@ -136,27 +136,78 @@ export function subscribeBackupAuth(callback: (user: User | null) => void): () =
   return onAuthStateChanged(auth, callback);
 }
 
-export function formatFirebaseAuthError(err: unknown): string {
+export interface ParsedFirebaseAuthError {
+  message: string;
+  code: string;
+  isUnauthorizedDomain: boolean;
+  unauthorizedHost: string;
+  projectId: string;
+  authorizedDomainsUrl: string;
+}
+
+export function parseFirebaseAuthError(err: unknown): ParsedFirebaseAuthError {
   const code =
     typeof err === 'object' && err !== null && 'code' in err
       ? String((err as { code?: unknown }).code || '')
       : '';
   const msg = err instanceof Error ? err.message : String(err || 'Authentication failed.');
+  const host =
+    typeof window !== 'undefined' && window.location?.hostname
+      ? window.location.hostname
+      : 'this domain';
+  const projectId = firebaseConfig.projectId;
+  const authorizedDomainsUrl = `https://console.firebase.google.com/project/${encodeURIComponent(
+    projectId
+  )}/authentication/settings`;
 
-  if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
-    const host =
-      typeof window !== 'undefined' && window.location?.hostname
-        ? window.location.hostname
-        : 'this domain';
-    return `Domain "${host}" is not yet authorized in Firebase Authentication. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains (project ${firebaseConfig.projectId}).`;
+  const isUnauthorizedDomain =
+    code === 'auth/unauthorized-domain' ||
+    msg.includes('auth/unauthorized-domain') ||
+    msg.includes('not yet authorized in Firebase Authentication');
+
+  if (isUnauthorizedDomain) {
+    return {
+      code: 'auth/unauthorized-domain',
+      isUnauthorizedDomain: true,
+      unauthorizedHost: host,
+      projectId,
+      authorizedDomainsUrl,
+      message: `Domain "${host}" is not yet authorized in Firebase Authentication. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains (project ${projectId}).`,
+    };
   }
   if (code === 'auth/popup-blocked' || msg.includes('auth/popup-blocked')) {
-    return 'Browser blocked the Google sign-in popup. Please allow popups for this site and try again.';
+    return {
+      code: 'auth/popup-blocked',
+      isUnauthorizedDomain: false,
+      unauthorizedHost: host,
+      projectId,
+      authorizedDomainsUrl,
+      message:
+        'Browser blocked the Google sign-in popup. Please allow popups for this site and try again.',
+    };
   }
   if (code === 'auth/popup-closed-by-user' || msg.includes('auth/popup-closed-by-user')) {
-    return 'Google sign-in popup was closed before completing.';
+    return {
+      code: 'auth/popup-closed-by-user',
+      isUnauthorizedDomain: false,
+      unauthorizedHost: host,
+      projectId,
+      authorizedDomainsUrl,
+      message: 'Google sign-in popup was closed before completing.',
+    };
   }
-  return msg;
+  return {
+    code,
+    isUnauthorizedDomain: false,
+    unauthorizedHost: host,
+    projectId,
+    authorizedDomainsUrl,
+    message: msg,
+  };
+}
+
+export function formatFirebaseAuthError(err: unknown): string {
+  return parseFirebaseAuthError(err).message;
 }
 
 export async function connectFirebaseBackupVault(): Promise<User> {

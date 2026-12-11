@@ -38,6 +38,8 @@ import type {
 } from '@/lib/adminStore';
 import type { VerifiedPaymentRecord } from '@/lib/bscVerifier';
 import { auth, formatFirebaseAuthError } from '@/lib/firebaseBackup';
+import { parseJsonResponse } from '@/lib/httpClient';
+import { FirebaseAuthAlert } from './FirebaseAuthAlert';
 import { useGateway } from './GatewayProvider';
 
 interface AdminSessionSummary {
@@ -178,13 +180,20 @@ export function AdminPanel() {
     setStatusLoading(true);
     try {
       const res = await fetch('/api/admin/status');
-      if (res.ok) {
-        const data = await res.json();
-        setSetupRequired(Boolean(data.setupRequired));
-        setGoogleEnabled(Boolean(data.googleSignInEnabled));
+      const parsed = await parseJsonResponse<{
+        setupRequired?: boolean;
+        googleSignInEnabled?: boolean;
+      }>(res, 'Unable to check admin configuration.');
+      if (parsed.ok && parsed.data) {
+        setSetupRequired(Boolean(parsed.data.setupRequired));
+        setGoogleEnabled(Boolean(parsed.data.googleSignInEnabled));
+      } else {
+        setAuthError(parsed.error || 'Unable to reach admin status endpoint.');
       }
-    } catch {
-      // ignore status error
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Unable to reach admin status endpoint.'
+      );
     } finally {
       setStatusLoading(false);
     }
@@ -204,22 +213,25 @@ export function AdminPanel() {
         const res = await fetch('/api/admin/overview', {
           headers: { Authorization: `Bearer ${tok}` },
         });
-        const data = await res.json();
-        if (!res.ok) {
+        const parsed = await parseJsonResponse<AdminOverviewResponse>(
+          res,
+          'Unable to load admin overview.'
+        );
+        if (!parsed.ok || !parsed.data) {
           if (res.status === 401 || res.status === 403) {
             setAdminToken('');
             setOverview(null);
-            setAuthError(data.error || 'Admin session expired.');
+            setAuthError(parsed.error || 'Admin session expired.');
             return;
           }
-          throw new Error(data.error || 'Unable to load admin overview.');
+          throw new Error(parsed.error || 'Unable to load admin overview.');
         }
-        const typed = data as AdminOverviewResponse;
+        const typed = parsed.data;
         setOverview(typed);
-        if (!newKeyUserId && typed.users.length > 0) {
+        if (typed.users.length > 0) {
           const firstActive =
             typed.users.find((u) => u.status === 'active') || typed.users[0];
-          setNewKeyUserId(firstActive.id);
+          setNewKeyUserId((prev) => prev || firstActive.id);
         }
       } catch (err) {
         setActionError(
@@ -229,7 +241,7 @@ export function AdminPanel() {
         setOverviewBusy(false);
       }
     },
-    [adminToken, newKeyUserId, setAdminToken]
+    [adminToken, setAdminToken]
   );
 
   useEffect(() => {
@@ -263,12 +275,20 @@ export function AdminPanel() {
           passcode: passcodeInput,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to initialize admin passcode.');
+      const parsed = await parseJsonResponse<{ token?: string }>(
+        res,
+        'Failed to initialize admin passcode.'
+      );
+      if (!parsed.ok || !parsed.data?.token) {
+        if (res.status === 409) {
+          setSetupRequired(false);
+        }
+        throw new Error(parsed.error || 'Failed to initialize admin passcode.');
+      }
       setPasscodeInput('');
       setConfirmPasscodeInput('');
       setSetupRequired(false);
-      setAdminToken(String(data.token));
+      setAdminToken(String(parsed.data.token));
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Setup failed.');
     } finally {
@@ -297,10 +317,18 @@ export function AdminPanel() {
           passcode: passcodeInput,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Invalid admin credentials.');
+      const parsed = await parseJsonResponse<{
+        token?: string;
+        setupRequired?: boolean;
+      }>(res, 'Invalid admin credentials.');
+      if (!parsed.ok || !parsed.data?.token) {
+        if (res.status === 403 && parsed.data?.setupRequired) {
+          setSetupRequired(true);
+        }
+        throw new Error(parsed.error || 'Invalid admin credentials.');
+      }
       setPasscodeInput('');
-      setAdminToken(String(data.token));
+      setAdminToken(String(parsed.data.token));
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Sign-in failed.');
     } finally {
@@ -321,9 +349,14 @@ export function AdminPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Google Admin sign-in denied.');
-      setAdminToken(String(data.token));
+      const parsed = await parseJsonResponse<{ token?: string }>(
+        res,
+        'Google Admin sign-in denied.'
+      );
+      if (!parsed.ok || !parsed.data?.token) {
+        throw new Error(parsed.error || 'Google Admin sign-in denied.');
+      }
+      setAdminToken(String(parsed.data.token));
     } catch (err) {
       setAuthError(formatFirebaseAuthError(err));
     } finally {
@@ -353,8 +386,14 @@ export function AdminPanel() {
           password: newUserPassword || undefined,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Unable to register user.');
+      const parsed = await parseJsonResponse<{ user?: SanitizedAdminUser }>(
+        res,
+        'Unable to register user.'
+      );
+      if (!parsed.ok || !parsed.data?.user) {
+        throw new Error(parsed.error || 'Unable to register user.');
+      }
+      const createdUser = parsed.data.user;
       setNewUserName('');
       setNewUserEmail('');
       setNewUserMerchantName('');
@@ -362,8 +401,8 @@ export function AdminPanel() {
       setNewUserReceiver('');
       setNewUserPassword('');
       setActionNotice(
-        `Registered user ${data.user.email} (${data.user.role})${
-          data.user.hasPassword ? ' with /merchant portal password' : ''
+        `Registered user ${createdUser.email} (${createdUser.role})${
+          createdUser.hasPassword ? ' with /merchant portal password' : ''
         }.`
       );
       await fetchOverview();
@@ -396,9 +435,14 @@ export function AdminPanel() {
         },
         body: JSON.stringify(patch),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Unable to update user.');
-      setActionNotice(`Updated ${data.user.email}.`);
+      const parsed = await parseJsonResponse<{ user?: SanitizedAdminUser }>(
+        res,
+        'Unable to update user.'
+      );
+      if (!parsed.ok || !parsed.data?.user) {
+        throw new Error(parsed.error || 'Unable to update user.');
+      }
+      setActionNotice(`Updated ${parsed.data.user.email}.`);
       await fetchOverview();
       return true;
     } catch (err) {
@@ -443,8 +487,8 @@ export function AdminPanel() {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${adminToken}` },
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Unable to delete user.');
+      const parsed = await parseJsonResponse(res, 'Unable to delete user.');
+      if (!parsed.ok) throw new Error(parsed.error || 'Unable to delete user.');
       setActionNotice(`Removed user ${email} and revoked active keys.`);
       await fetchOverview();
     } catch (err) {
@@ -470,15 +514,22 @@ export function AdminPanel() {
           allowedDomain: newKeyDomain.trim() || undefined,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Unable to issue merchant key.');
+      const parsed = await parseJsonResponse<{
+        key?: { label: string };
+        plainKey?: string;
+      }>(res, 'Unable to issue merchant key.');
+      if (!parsed.ok || !parsed.data?.key || !parsed.data.plainKey) {
+        throw new Error(parsed.error || 'Unable to issue merchant key.');
+      }
       setNewlyIssuedPlainKey({
-        label: data.key.label,
-        plainKey: data.plainKey,
+        label: parsed.data.key.label,
+        plainKey: parsed.data.plainKey,
       });
       setNewKeyLabel('');
       setNewKeyDomain('');
-      setActionNotice(`Issued live key "${data.key.label}". Copy the secret key below now.`);
+      setActionNotice(
+        `Issued live key "${parsed.data.key.label}". Copy the secret key below now.`
+      );
       await fetchOverview();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to issue merchant key.');
@@ -499,9 +550,15 @@ export function AdminPanel() {
         },
         body: JSON.stringify({ status: nextStatus }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Unable to update key status.');
-      setActionNotice(`Key "${data.key.label}" is now ${data.key.status}.`);
+      const parsed = await parseJsonResponse<{
+        key?: { label: string; status: string };
+      }>(res, 'Unable to update key status.');
+      if (!parsed.ok || !parsed.data?.key) {
+        throw new Error(parsed.error || 'Unable to update key status.');
+      }
+      setActionNotice(
+        `Key "${parsed.data.key.label}" is now ${parsed.data.key.status}.`
+      );
       await fetchOverview();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to update key.');
@@ -516,8 +573,8 @@ export function AdminPanel() {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${adminToken}` },
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Unable to delete key.');
+      const parsed = await parseJsonResponse(res, 'Unable to delete key.');
+      if (!parsed.ok) throw new Error(parsed.error || 'Unable to delete key.');
       setActionNotice('Deleted merchant API key.');
       await fetchOverview();
     } catch (err) {
@@ -543,12 +600,19 @@ export function AdminPanel() {
           notes: newDomainNotes.trim(),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Unable to whitelist domain.');
+      const parsed = await parseJsonResponse<{ entry?: { domain: string } }>(
+        res,
+        'Unable to whitelist domain.'
+      );
+      if (!parsed.ok || !parsed.data?.entry) {
+        throw new Error(parsed.error || 'Unable to whitelist domain.');
+      }
       setNewDomainInput('');
       setNewDomainNotes('');
       setNewDomainSubdomains(false);
-      setActionNotice(`Added ${data.entry.domain} to Redirect Domain Whitelist.`);
+      setActionNotice(
+        `Added ${parsed.data.entry.domain} to Redirect Domain Whitelist.`
+      );
       await fetchOverview();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to whitelist domain.');
@@ -572,9 +636,14 @@ export function AdminPanel() {
         },
         body: JSON.stringify(patch),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Unable to update whitelist domain.');
-      setActionNotice(`Updated whitelist rules for ${data.entry.domain}.`);
+      const parsed = await parseJsonResponse<{ entry?: { domain: string } }>(
+        res,
+        'Unable to update whitelist domain.'
+      );
+      if (!parsed.ok || !parsed.data?.entry) {
+        throw new Error(parsed.error || 'Unable to update whitelist domain.');
+      }
+      setActionNotice(`Updated whitelist rules for ${parsed.data.entry.domain}.`);
       await fetchOverview();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to update domain.');
@@ -589,8 +658,8 @@ export function AdminPanel() {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${adminToken}` },
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Unable to remove domain.');
+      const parsed = await parseJsonResponse(res, 'Unable to remove domain.');
+      if (!parsed.ok) throw new Error(parsed.error || 'Unable to remove domain.');
       setActionNotice(`Removed ${domain} from Redirect Domain Whitelist.`);
       await fetchOverview();
     } catch (err) {
@@ -606,8 +675,8 @@ export function AdminPanel() {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${adminToken}` },
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Unable to clear logs.');
+      const parsed = await parseJsonResponse(res, 'Unable to clear logs.');
+      if (!parsed.ok) throw new Error(parsed.error || 'Unable to clear logs.');
       setActionNotice('Cleared gateway request audit logs.');
       await fetchOverview();
     } catch (err) {
@@ -628,8 +697,8 @@ export function AdminPanel() {
         },
         body: JSON.stringify(patch),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Unable to save gateway policy.');
+      const parsed = await parseJsonResponse(res, 'Unable to save gateway policy.');
+      if (!parsed.ok) throw new Error(parsed.error || 'Unable to save gateway policy.');
       setActionNotice('Updated gateway security policy.');
       await fetchOverview();
     } catch (err) {
@@ -868,9 +937,10 @@ export function AdminPanel() {
               )}
 
               {authError && (
-                <p role="alert" className="text-sm font-medium text-red-700">
-                  {authError}
-                </p>
+                <FirebaseAuthAlert
+                  error={authError}
+                  alternativeHint="Super Admin Email + Passcode sign-in above works immediately without Google Sign-In."
+                />
               )}
             </div>
           )}
