@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isHostWhitelisted, sanitizeAdminUser } from '@/lib/adminStore';
 import {
-  getGatewayState,
+  ensureGatewayState,
   requireMerchantPortalAuth,
   sanitizeMerchantKey,
   withApiErrorGuard,
@@ -10,8 +10,8 @@ import {
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  return withApiErrorGuard(() => {
-    const state = getGatewayState();
+  return withApiErrorGuard(async () => {
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireMerchantPortalAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 

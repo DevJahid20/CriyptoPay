@@ -124,5 +124,42 @@ service cloud.firestore {
         && isValidId(backupId)
         && existing().ownerId == request.auth.uid;
     }
+
+    // Server-managed collections (exclusively accessed via Firebase Admin SDK)
+    match /gateway_users/{userId} {
+      allow read, write: if false;
+    }
+
+    match /gateway_keys/{keyId} {
+      allow read, write: if false;
+    }
+
+    match /gateway_whitelist/{entryId} {
+      allow read, write: if false;
+    }
+
+    match /gateway_ledger/{paymentId} {
+      allow read, write: if false;
+    }
+
+    match /gateway_sessions/{sessionId} {
+      allow read, write: if false;
+    }
+
+    match /gateway_demo_orders/{orderId} {
+      allow read, write: if false;
+    }
+
+    match /gateway_demo_callbacks/{callbackId} {
+      allow read, write: if false;
+    }
+
+    match /gateway_request_logs/{logId} {
+      allow read, write: if false;
+    }
+
+    match /gateway_config/{configId} {
+      allow read, write: if false;
+    }
   }
 }

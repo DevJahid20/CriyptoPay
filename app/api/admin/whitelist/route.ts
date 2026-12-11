@@ -2,16 +2,16 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { normalizeWhitelistDomain, type RedirectWhitelistEntry } from '@/lib/adminStore';
 import {
-  getGatewayState,
+  ensureGatewayState,
   parseJsonBodySafe,
+  persistWhitelistUpsert,
   requireAdminAuth,
-  saveDomainWhitelist,
   withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
 export async function POST(req: NextRequest) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireAdminAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
     createdAt: new Date().toISOString(),
   };
   state.domainWhitelist = [entry, ...state.domainWhitelist];
-  saveDomainWhitelist(state);
+  await persistWhitelistUpsert(state, entry);
   return NextResponse.json({ entry }, { status: 201 });
   });
 }

@@ -9,16 +9,16 @@ import {
 } from '@/lib/adminStore';
 import { isValidBscAddress, sanitizeDomain } from '@/lib/bscVerifier';
 import {
-  getGatewayState,
+  ensureGatewayState,
   parseJsonBodySafe,
+  persistUserUpsert,
   requireAdminAuth,
-  saveAdminUsers,
   withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
 export async function POST(req: NextRequest) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireAdminAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 
@@ -95,7 +95,7 @@ export async function POST(req: NextRequest) {
     createdAt: new Date().toISOString(),
   };
   state.adminUsers = [newUser, ...state.adminUsers];
-  saveAdminUsers(state);
+  await persistUserUpsert(state, newUser);
   return NextResponse.json({ user: sanitizeAdminUser(newUser) }, { status: 201 });
   });
 }

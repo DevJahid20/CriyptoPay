@@ -2,19 +2,19 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { hashAdminPasscode, sanitizeAdminUser } from '@/lib/adminStore';
 import {
+  ensureGatewayState,
   getClientIp,
-  getGatewayState,
   OWNER_ADMIN_EMAIL,
   parseJsonBodySafe,
-  saveAdminAuthRecord,
-  saveAdminUsers,
+  persistAdminAuthRecord,
+  persistUserUpsert,
   withApiErrorGuard,
 } from '@/lib/gatewayServer';
 import { createAdminSessionToken } from '@/lib/security';
 
 export async function POST(req: NextRequest) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const rate = state.adminAuthRateLimiter.check(getClientIp(req));
     if (!rate.allowed) {
       return NextResponse.json(
@@ -65,10 +65,10 @@ export async function POST(req: NextRequest) {
       claimedAt: new Date().toISOString(),
       claimedBy: owner.email,
     };
-    saveAdminAuthRecord(state);
+    await persistAdminAuthRecord(state);
 
     owner.lastActiveAt = new Date().toISOString();
-    saveAdminUsers(state);
+    await persistUserUpsert(state, owner);
 
     const sid = `adm_${crypto.randomBytes(8).toString('hex')}`;
     const { token, expiresAt } = createAdminSessionToken({

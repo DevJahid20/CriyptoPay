@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   buildDemoInvoice,
-  getGatewayState,
+  ensureGatewayState,
   parseJsonBodySafe,
   withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
 export async function POST(req: NextRequest) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState();
     const body = await parseJsonBodySafe(req);
     const uniqueId = String(body?.unique_id || body?.uniqueId || '').trim();
     if (!uniqueId) {

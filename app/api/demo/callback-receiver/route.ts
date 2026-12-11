@@ -1,16 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { CallbackWebhookPayload } from '@/lib/bscVerifier';
 import {
-  getGatewayState,
+  ensureGatewayState,
   parseJsonBodySafe,
-  saveDemoCallbacks,
+  persistDemoCallbackRecord,
   withApiErrorGuard,
   type DemoCallbackLogEntry,
 } from '@/lib/gatewayServer';
 
 export async function POST(req: NextRequest) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState();
     const payload = (await parseJsonBodySafe(req)) as unknown as CallbackWebhookPayload;
     if (!payload || !payload.unique_id || payload.status !== 'VERIFIED') {
       return NextResponse.json({ error: 'Invalid callback payload.' }, { status: 400 });
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
       payload,
     };
     state.demoCallbacks = [entry, ...state.demoCallbacks].slice(0, 50);
-    saveDemoCallbacks(state);
+    await persistDemoCallbackRecord(state, entry);
     return NextResponse.json({
       ok: true,
       receivedAt: entry.receivedAt,

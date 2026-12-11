@@ -31,6 +31,27 @@ import {
   type AdminSessionClaims,
   type MerchantPortalClaims,
 } from './security';
+import {
+  clearFirestoreRequestLogs,
+  deleteFirestoreKey,
+  deleteFirestoreUser,
+  deleteFirestoreWhitelist,
+  ensureFirestoreInitialized,
+  getFirestoreSyncStatus,
+  loadGatewaySnapshotFromFirestore,
+  saveFirestoreAdminAuth,
+  saveFirestoreAdminSettings,
+  upsertFirestoreDemoCallback,
+  upsertFirestoreDemoOrder,
+  upsertFirestoreKey,
+  upsertFirestoreLedger,
+  upsertFirestoreRequestLog,
+  upsertFirestoreSession,
+  upsertFirestoreUser,
+  upsertFirestoreWhitelist,
+} from './firebaseAdminStore';
+
+export { getFirestoreSyncStatus };
 
 export const REPO_DATA_DIR = path.resolve(process.cwd(), 'data');
 
@@ -49,6 +70,7 @@ function isDirectoryWritable(dir: string): boolean {
 function resolveWritableDataDir(): string {
   const candidates = [
     process.env.JAHID_X_DATA_DIR?.trim(),
+    path.resolve('/workspace', 'data'),
     REPO_DATA_DIR,
     path.join(os.tmpdir(), 'bsc-paygate-data'),
   ].filter((v): v is string => Boolean(v));
@@ -153,10 +175,13 @@ export interface GatewayServerState {
   adminAuthRateLimiter: SlidingWindowRateLimiter;
   cachedGoogleCerts: { certs: Record<string, string>; expiresAtMs: number } | null;
   firebaseProjectId: string;
+  firestoreInitialized: boolean;
+  lastFirestoreSyncMs: number;
 }
 
 const globalForGateway = globalThis as typeof globalThis & {
   __jahidXGatewayState?: GatewayServerState;
+  __jahidXSyncInFlight?: Promise<GatewayServerState>;
 };
 
 function readJsonStore<T>(filePath: string, fallback: T): T {
@@ -386,9 +411,91 @@ export function getGatewayState(): GatewayServerState {
       adminAuthRateLimiter: new SlidingWindowRateLimiter(12, 60_000),
       cachedGoogleCerts: null,
       firebaseProjectId: getFirebaseProjectId(),
+      firestoreInitialized: false,
+      lastFirestoreSyncMs: 0,
     };
   }
   return globalForGateway.__jahidXGatewayState;
+}
+
+const FIRESTORE_SYNC_TTL_MS = 3_000;
+
+export async function ensureGatewayState(options?: {
+  force?: boolean;
+}): Promise<GatewayServerState> {
+  const state = getGatewayState();
+  const force = Boolean(options?.force);
+  const ageMs = Date.now() - state.lastFirestoreSyncMs;
+
+  if (!force && state.firestoreInitialized && ageMs < FIRESTORE_SYNC_TTL_MS) {
+    return state;
+  }
+
+  if (globalForGateway.__jahidXSyncInFlight) {
+    return globalForGateway.__jahidXSyncInFlight;
+  }
+
+  const syncPromise = (async (): Promise<GatewayServerState> => {
+    try {
+      const initResult = await ensureFirestoreInitialized({
+        adminUsers: state.adminUsers,
+        merchantKeys: state.merchantKeys,
+        domainWhitelist: state.domainWhitelist,
+        ledger: state.ledger,
+        paymentSessions: state.paymentSessions,
+        demoOrders: state.demoOrders,
+        demoCallbacks: state.demoCallbacks,
+        requestLogs: state.requestLogs,
+        adminSettings: state.adminSettings,
+        adminAuthRecord: state.adminAuthRecord,
+      });
+
+      if (!initResult.ok) {
+        state.lastFirestoreSyncMs = Date.now();
+        return state;
+      }
+
+      const snap = await loadGatewaySnapshotFromFirestore();
+      if (snap.ok) {
+        if (snap.data.adminUsers.length > 0) {
+          state.adminUsers = snap.data.adminUsers;
+        }
+        state.merchantKeys = snap.data.merchantKeys;
+        if (snap.data.domainWhitelist.length > 0) {
+          state.domainWhitelist = snap.data.domainWhitelist;
+        }
+        if (snap.data.ledger.length > 0) {
+          state.ledger = snap.data.ledger;
+        }
+        state.paymentSessions = snap.data.paymentSessions;
+        if (snap.data.demoOrders.length > 0) {
+          state.demoOrders = snap.data.demoOrders;
+        }
+        state.demoCallbacks = snap.data.demoCallbacks;
+        state.requestLogs = snap.data.requestLogs;
+        if (snap.data.adminSettings) {
+          state.adminSettings = snap.data.adminSettings;
+        }
+        if (snap.data.adminAuthRecord) {
+          state.adminAuthRecord = snap.data.adminAuthRecord;
+        }
+        state.firestoreInitialized = true;
+      }
+      state.lastFirestoreSyncMs = Date.now();
+    } catch (err) {
+      console.warn(
+        '[BSC PayGate] Firestore sync warning:',
+        err instanceof Error ? err.message : String(err)
+      );
+      state.lastFirestoreSyncMs = Date.now();
+    } finally {
+      globalForGateway.__jahidXSyncInFlight = undefined;
+    }
+    return state;
+  })();
+
+  globalForGateway.__jahidXSyncInFlight = syncPromise;
+  return syncPromise;
 }
 
 export function saveLedger(state: GatewayServerState): void {
@@ -431,6 +538,117 @@ export function saveAdminAuthRecord(state: GatewayServerState): void {
 
 export function saveRequestLogs(state: GatewayServerState): void {
   writeJsonStore(REQUEST_LOGS_FILE, state.requestLogs);
+}
+
+export async function persistUserUpsert(
+  state: GatewayServerState,
+  user: AdminUserRecord
+): Promise<void> {
+  saveAdminUsers(state);
+  await upsertFirestoreUser(user);
+}
+
+export async function persistUserDelete(
+  state: GatewayServerState,
+  userId: string
+): Promise<void> {
+  saveAdminUsers(state);
+  await deleteFirestoreUser(userId);
+}
+
+export async function persistKeyUpsert(
+  state: GatewayServerState,
+  key: MerchantKeyRecord
+): Promise<void> {
+  saveMerchantKeys(state);
+  await upsertFirestoreKey(key);
+}
+
+export async function persistKeyDelete(
+  state: GatewayServerState,
+  keyId: string
+): Promise<void> {
+  saveMerchantKeys(state);
+  await deleteFirestoreKey(keyId);
+}
+
+export async function persistWhitelistUpsert(
+  state: GatewayServerState,
+  entry: RedirectWhitelistEntry
+): Promise<void> {
+  saveDomainWhitelist(state);
+  await upsertFirestoreWhitelist(entry);
+}
+
+export async function persistWhitelistDelete(
+  state: GatewayServerState,
+  entryId: string
+): Promise<void> {
+  saveDomainWhitelist(state);
+  await deleteFirestoreWhitelist(entryId);
+}
+
+export async function persistLedgerRecord(
+  state: GatewayServerState,
+  record: VerifiedPaymentRecord
+): Promise<void> {
+  saveLedger(state);
+  await upsertFirestoreLedger(record);
+}
+
+export async function persistSessionRecord(
+  state: GatewayServerState,
+  session: PaymentSessionRecord
+): Promise<void> {
+  savePaymentSessions(state);
+  await upsertFirestoreSession(session);
+}
+
+export async function persistDemoOrderRecord(
+  state: GatewayServerState,
+  order: DemoOrderRecord
+): Promise<void> {
+  saveDemoOrders(state);
+  await upsertFirestoreDemoOrder(order);
+}
+
+export async function persistDemoCallbackRecord(
+  state: GatewayServerState,
+  entry: DemoCallbackLogEntry
+): Promise<void> {
+  saveDemoCallbacks(state);
+  await upsertFirestoreDemoCallback(entry);
+}
+
+export async function persistRequestLogRecord(
+  state: GatewayServerState,
+  entry: GatewayRequestLogEntry
+): Promise<void> {
+  saveRequestLogs(state);
+  await upsertFirestoreRequestLog(entry);
+}
+
+export async function persistClearRequestLogs(
+  state: GatewayServerState
+): Promise<void> {
+  saveRequestLogs(state);
+  await clearFirestoreRequestLogs();
+}
+
+export async function persistAdminSettings(
+  state: GatewayServerState
+): Promise<void> {
+  saveAdminSettings(state);
+  await saveFirestoreAdminSettings(state.adminSettings);
+}
+
+export async function persistAdminAuthRecord(
+  state: GatewayServerState
+): Promise<void> {
+  if (state.adminAuthRecord) {
+    saveAdminAuthRecord(state);
+    await saveFirestoreAdminAuth(state.adminAuthRecord);
+  }
 }
 
 export function getClientIp(req: NextRequest): string {
@@ -884,12 +1102,12 @@ export function requireMerchantPortalAuth(
   return { ok: true, claims: verified.claims, user };
 }
 
-export function verifyMerchantKeyForRequest(
+export async function verifyMerchantKeyForRequest(
   req: NextRequest,
   state: GatewayServerState,
   merchantDomain: string,
   isSandboxDemoRequest: boolean
-): { ok: true; userId?: string } | { ok: false; status: number; error: string } {
+): Promise<{ ok: true; userId?: string } | { ok: false; status: number; error: string }> {
   const bearer = extractBearerToken(req);
   const envMerchantKey = process.env.JAHID_X_MERCHANT_KEY?.trim();
 
@@ -927,7 +1145,7 @@ export function verifyMerchantKeyForRequest(
     }
     keyRecord.usageCount += 1;
     keyRecord.lastUsedAt = new Date().toISOString();
-    saveMerchantKeys(state);
+    await persistKeyUpsert(state, keyRecord);
     return { ok: true, userId: keyRecord.userId };
   }
 
@@ -961,11 +1179,11 @@ export async function parseJsonBodySafe(
   }
 }
 
-export function handleCreatePaymentSession(
+export async function handleCreatePaymentSession(
   req: NextRequest,
   body: Record<string, any>,
   state: GatewayServerState
-): NextResponse {
+): Promise<NextResponse> {
   const ip = getClientIp(req);
   const rate = state.createRateLimiter.check(ip);
   if (!rate.allowed) {
@@ -1024,7 +1242,7 @@ export function handleCreatePaymentSession(
     isDemo &&
     (!cbCheck.url || cbCheck.isInternalSandbox);
 
-  const keyAuth = verifyMerchantKeyForRequest(req, state, domainCheck.domain, isSandboxDemoRequest);
+  const keyAuth = await verifyMerchantKeyForRequest(req, state, domainCheck.domain, isSandboxDemoRequest);
   if (!keyAuth.ok) {
     return NextResponse.json({ error: keyAuth.error }, { status: keyAuth.status });
   }
@@ -1105,7 +1323,7 @@ export function handleCreatePaymentSession(
     sessionRecord,
     ...state.paymentSessions.filter((s) => s.uniqueId !== uniqueId),
   ].slice(0, 500);
-  savePaymentSessions(state);
+  await persistSessionRecord(state, sessionRecord);
 
   const payPath = `/pay/s/${encodeURIComponent(sessionToken)}`;
   const proto =
@@ -1152,7 +1370,7 @@ export async function runWithGatewayAudit(
   endpointPath: string,
   handler: (body: Record<string, any>, state: GatewayServerState) => Promise<NextResponse> | NextResponse
 ): Promise<NextResponse> {
-  const state = getGatewayState();
+  const state = await ensureGatewayState();
   const body = await parseJsonBodySafe(req);
   let res: NextResponse;
   try {
@@ -1257,7 +1475,7 @@ export async function runWithGatewayAudit(
     };
 
     state.requestLogs = [entry, ...state.requestLogs].slice(0, 300);
-    saveRequestLogs(state);
+    await persistRequestLogRecord(state, entry);
   } catch {
     // Audit logging failure must not fail the response itself
   }

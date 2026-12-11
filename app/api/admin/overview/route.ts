@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sanitizeAdminUser } from '@/lib/adminStore';
 import {
-  getGatewayState,
+  ensureGatewayState,
+  getFirestoreSyncStatus,
   requireAdminAuth,
   sanitizeMerchantKey,
   withApiErrorGuard,
@@ -11,8 +12,8 @@ import { maskHexIdentifier } from '@/lib/security';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  return withApiErrorGuard(() => {
-    const state = getGatewayState();
+  return withApiErrorGuard(async () => {
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireAdminAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 
@@ -23,6 +24,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       me: sanitizeAdminUser(authCheck.user),
+      firestoreStatus: getFirestoreSyncStatus(),
       settings: state.adminSettings,
       stats: {
         totalUsers: state.adminUsers.length,

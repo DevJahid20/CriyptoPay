@@ -12,19 +12,21 @@ import {
 } from '@/lib/bscVerifier';
 import {
   buildDemoInvoice,
+  ensureGatewayState,
   fetchBscTransactionViaJahidX,
   fetchMerchantDomainInvoice,
   getClientIp,
+  persistDemoCallbackRecord,
+  persistLedgerRecord,
   runWithGatewayAudit,
-  saveDemoCallbacks,
-  saveLedger,
   stripCheckoutPrivateFields,
   type DemoCallbackLogEntry,
 } from '@/lib/gatewayServer';
 import { signWebhookPayload, verifySignedSessionToken } from '@/lib/security';
 
 export async function POST(req: NextRequest) {
-  return runWithGatewayAudit(req, '/api/verify-payment', async (body, state) => {
+  return runWithGatewayAudit(req, '/api/verify-payment', async (body, initialState) => {
+    let state = initialState;
     const rate = state.verifyRateLimiter.check(getClientIp(req));
     if (!rate.allowed) {
       return NextResponse.json(
@@ -62,7 +64,11 @@ export async function POST(req: NextRequest) {
       if (!verified.ok) {
         return NextResponse.json({ error: verified.error }, { status: 401 });
       }
-      const session = state.paymentSessions.find((s) => s.sid === verified.claims.sid);
+      let session = state.paymentSessions.find((s) => s.sid === verified.claims.sid);
+      if (!session) {
+        state = await ensureGatewayState({ force: true });
+        session = state.paymentSessions.find((s) => s.sid === verified.claims.sid);
+      }
       if (!session) {
         return NextResponse.json(
           { error: 'Payment session expired or missing.' },
@@ -270,7 +276,7 @@ export async function POST(req: NextRequest) {
           payload: callbackPayload,
         };
         state.demoCallbacks = [entry, ...state.demoCallbacks].slice(0, 50);
-        saveDemoCallbacks(state);
+        await persistDemoCallbackRecord(state, entry);
         record.callbackStatus = 'delivered';
         record.callbackHttpCode = 200;
         record.callbackDeliveredAt = entry.receivedAt;
@@ -306,7 +312,7 @@ export async function POST(req: NextRequest) {
     }
 
     state.ledger = [record, ...state.ledger];
-    saveLedger(state);
+    await persistLedgerRecord(state, record);
 
     return NextResponse.json({
       verified: true,

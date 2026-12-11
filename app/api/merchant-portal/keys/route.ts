@@ -6,17 +6,17 @@ import {
   type MerchantKeyRecord,
 } from '@/lib/adminStore';
 import {
-  getGatewayState,
+  ensureGatewayState,
   parseJsonBodySafe,
+  persistKeyUpsert,
   requireMerchantPortalAuth,
   sanitizeMerchantKey,
-  saveMerchantKeys,
   withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
 export async function POST(req: NextRequest) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireMerchantPortalAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
   };
 
   state.merchantKeys = [keyRecord, ...state.merchantKeys];
-  saveMerchantKeys(state);
+  await persistKeyUpsert(state, keyRecord);
 
   return NextResponse.json(
     {

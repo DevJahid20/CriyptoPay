@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { MerchantInvoice } from '@/lib/bscVerifier';
 import {
+  ensureGatewayState,
   getClientIp,
   runWithGatewayAudit,
   stripCheckoutPrivateFields,
@@ -8,8 +9,8 @@ import {
 import { verifySignedSessionToken } from '@/lib/security';
 
 export async function POST(req: NextRequest) {
-  return runWithGatewayAudit(req, '/api/payments/session', (body, state) => {
-    const rate = state.readRateLimiter.check(getClientIp(req));
+  return runWithGatewayAudit(req, '/api/payments/session', async (body, initialState) => {
+    const rate = initialState.readRateLimiter.check(getClientIp(req));
     if (!rate.allowed) {
       return NextResponse.json({ error: 'Rate limit exceeded.' }, { status: 429 });
     }
@@ -20,12 +21,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: verified.error }, { status: 401 });
     }
 
-    const session = state.paymentSessions.find((s) => s.sid === verified.claims.sid);
+    let state = initialState;
+    let session = state.paymentSessions.find((s) => s.sid === verified.claims.sid);
+    if (!session) {
+      state = await ensureGatewayState({ force: true });
+      session = state.paymentSessions.find((s) => s.sid === verified.claims.sid);
+    }
     if (!session) {
       return NextResponse.json(
         {
           error:
-            'Payment session not found or server restarted. Create a new checkout link.',
+            'Payment session not found or expired. Create a new checkout link.',
         },
         { status: 404 }
       );

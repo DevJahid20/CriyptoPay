@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getClientIp, getGatewayState, withApiErrorGuard } from '@/lib/gatewayServer';
+import { ensureGatewayState, getClientIp, withApiErrorGuard } from '@/lib/gatewayServer';
 import { maskHexIdentifier } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  return withApiErrorGuard(() => {
-    const state = getGatewayState();
+  return withApiErrorGuard(async () => {
+    const state = await ensureGatewayState();
     const rate = state.readRateLimiter.check(getClientIp(req));
     if (!rate.allowed) {
       return NextResponse.json({ error: 'Rate limit exceeded.' }, { status: 429 });

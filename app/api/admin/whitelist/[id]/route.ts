@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  getGatewayState,
+  ensureGatewayState,
   parseJsonBodySafe,
+  persistWhitelistDelete,
+  persistWhitelistUpsert,
   requireAdminAuth,
-  saveDomainWhitelist,
   withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
@@ -12,7 +13,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireAdminAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 
@@ -43,7 +44,7 @@ export async function PATCH(
     target.notes = String(body.notes).trim().slice(0, 140) || undefined;
   }
 
-  saveDomainWhitelist(state);
+  await persistWhitelistUpsert(state, target);
   return NextResponse.json({ entry: target });
   });
 }
@@ -53,7 +54,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireAdminAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 
@@ -66,7 +67,7 @@ export async function DELETE(
     );
   }
   state.domainWhitelist = state.domainWhitelist.filter((d) => d.id !== id);
-  saveDomainWhitelist(state);
+  await persistWhitelistDelete(state, id);
   return NextResponse.json({ ok: true });
   });
 }

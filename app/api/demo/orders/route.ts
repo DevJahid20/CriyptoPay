@@ -3,10 +3,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isValidBscAddress, validateCallbackUrl } from '@/lib/bscVerifier';
 import {
   DEMO_RECEIVER_ADDRESS,
-  getGatewayState,
+  ensureGatewayState,
+  persistDemoOrderRecord,
+  persistSessionRecord,
   runWithGatewayAudit,
-  saveDemoOrders,
-  savePaymentSessions,
   withApiErrorGuard,
   type DemoOrderRecord,
   type PaymentSessionRecord,
@@ -16,8 +16,8 @@ import { createSignedSessionToken } from '@/lib/security';
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  return withApiErrorGuard(() => {
-    const state = getGatewayState();
+  return withApiErrorGuard(async () => {
+    const state = await ensureGatewayState();
     const verifiedIds = new Set(
       state.ledger.map((r) => r.uniqueId.trim().toLowerCase())
     );
@@ -36,7 +36,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  return runWithGatewayAudit(req, '/api/demo/orders', (body, state) => {
+  return runWithGatewayAudit(req, '/api/demo/orders', async (body, state) => {
     const uniqueId = String(body?.uniqueId || '').trim();
     const amountRaw = String(body?.amount || '').trim();
     const token = String(body?.token || 'USDT (BEP-20)').trim();
@@ -130,7 +130,7 @@ export async function POST(req: NextRequest) {
       expiresAt,
     };
     state.paymentSessions = [sessionRecord, ...state.paymentSessions].slice(0, 500);
-    savePaymentSessions(state);
+    await persistSessionRecord(state, sessionRecord);
 
     const newOrder: DemoOrderRecord = {
       uniqueId,
@@ -145,7 +145,7 @@ export async function POST(req: NextRequest) {
     };
 
     state.demoOrders = [newOrder, ...state.demoOrders];
-    saveDemoOrders(state);
+    await persistDemoOrderRecord(state, newOrder);
 
     return NextResponse.json(
       {

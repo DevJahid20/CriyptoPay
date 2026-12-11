@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  getGatewayState,
+  ensureGatewayState,
   parseJsonBodySafe,
+  persistAdminSettings,
   requireAdminAuth,
-  saveAdminSettings,
   withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
 export async function PATCH(req: NextRequest) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireAdminAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 
@@ -21,7 +21,7 @@ export async function PATCH(req: NextRequest) {
       state.adminSettings.requireMerchantKey = body.requireMerchantKey;
     }
     state.adminSettings.updatedAt = new Date().toISOString();
-    saveAdminSettings(state);
+    await persistAdminSettings(state);
 
     return NextResponse.json({ settings: state.adminSettings });
   });

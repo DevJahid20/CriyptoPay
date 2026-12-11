@@ -2,10 +2,10 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { sanitizeAdminUser } from '@/lib/adminStore';
 import {
+  ensureGatewayState,
   getClientIp,
-  getGatewayState,
   parseJsonBodySafe,
-  saveAdminUsers,
+  persistUserUpsert,
   verifyFirebaseGoogleIdToken,
   withApiErrorGuard,
 } from '@/lib/gatewayServer';
@@ -13,7 +13,7 @@ import { createAdminSessionToken } from '@/lib/security';
 
 export async function POST(req: NextRequest) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const rate = state.adminAuthRateLimiter.check(getClientIp(req));
     if (!rate.allowed) {
       return NextResponse.json(
@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
     }
 
     matchedAdmin.lastActiveAt = new Date().toISOString();
-    saveAdminUsers(state);
+    await persistUserUpsert(state, matchedAdmin);
 
     const sid = `adm_${crypto.randomBytes(8).toString('hex')}`;
     const { token, expiresAt } = createAdminSessionToken({

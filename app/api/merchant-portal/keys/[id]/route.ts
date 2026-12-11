@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  getGatewayState,
+  ensureGatewayState,
   parseJsonBodySafe,
+  persistKeyUpsert,
   requireMerchantPortalAuth,
   sanitizeMerchantKey,
-  saveMerchantKeys,
   withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
@@ -13,7 +13,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireMerchantPortalAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 
@@ -36,7 +36,7 @@ export async function PATCH(
       );
     }
     key.status = 'revoked';
-    saveMerchantKeys(state);
+    await persistKeyUpsert(state, key);
     return NextResponse.json({ key: sanitizeMerchantKey(key) });
   });
 }

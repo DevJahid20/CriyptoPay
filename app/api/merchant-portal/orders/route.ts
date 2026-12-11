@@ -4,10 +4,10 @@ import { isHostWhitelisted } from '@/lib/adminStore';
 import { isValidBscAddress, sanitizeDomain, validateCallbackUrl } from '@/lib/bscVerifier';
 import {
   DEMO_RECEIVER_ADDRESS,
-  getGatewayState,
+  ensureGatewayState,
   parseJsonBodySafe,
+  persistSessionRecord,
   requireMerchantPortalAuth,
-  savePaymentSessions,
   withApiErrorGuard,
   type PaymentSessionRecord,
 } from '@/lib/gatewayServer';
@@ -15,7 +15,7 @@ import { createSignedSessionToken } from '@/lib/security';
 
 export async function POST(req: NextRequest) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireMerchantPortalAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 
@@ -115,7 +115,7 @@ export async function POST(req: NextRequest) {
     sessionRecord,
     ...state.paymentSessions.filter((s) => s.uniqueId !== uniqueId),
   ].slice(0, 500);
-  savePaymentSessions(state);
+  await persistSessionRecord(state, sessionRecord);
 
   return NextResponse.json(
     {

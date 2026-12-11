@@ -2,7 +2,7 @@
   "entities": {
     "PaymentBackup": {
       "title": "PaymentBackup",
-      "description": "Immutable Firebase Firestore backup record of a verified BSC BEP-20 payment from JAHID-X API v2.",
+      "description": "Immutable client-side Firebase Firestore backup record of a verified BSC BEP-20 payment from JAHID-X API v2.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -105,12 +105,211 @@
         "verifiedAt",
         "createdAt"
       ]
+    },
+    "GatewayUser": {
+      "title": "GatewayUser",
+      "description": "Server-managed admin and merchant user profile (password hashes stored server-side only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["super_admin", "merchant", "viewer"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "merchantName": { "type": "string" },
+        "receiverBscAddress": { "type": "string" },
+        "defaultMerchantDomain": { "type": "string" },
+        "passwordSalt": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "lastActiveAt": { "type": "string" }
+      },
+      "required": ["id", "name", "email", "role", "status", "createdAt"]
+    },
+    "GatewayKey": {
+      "title": "GatewayKey",
+      "description": "Server-managed hashed Merchant API key record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "keyPrefix": { "type": "string" },
+        "keyMasked": { "type": "string" },
+        "keyHash": { "type": "string" },
+        "allowedDomain": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "usageCount": { "type": "number" },
+        "createdAt": { "type": "string" },
+        "lastUsedAt": { "type": "string" }
+      },
+      "required": ["id", "label", "userId", "userEmail", "keyPrefix", "keyMasked", "keyHash", "status", "usageCount", "createdAt"]
+    },
+    "GatewayWhitelistEntry": {
+      "title": "GatewayWhitelistEntry",
+      "description": "Approved merchant domain and callback/return URL whitelist entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "domain": { "type": "string" },
+        "allowSubdomains": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "disabled"] },
+        "notes": { "type": "string" },
+        "addedBy": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "domain", "allowSubdomains", "status", "addedBy", "createdAt"]
+    },
+    "GatewayLedgerRecord": {
+      "title": "GatewayLedgerRecord",
+      "description": "Server-authoritative verified BEP-20 payment ledger record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "verifiedAt": { "type": "string" },
+        "uniqueId": { "type": "string" },
+        "merchantDomain": { "type": "string" },
+        "txHash": { "type": "string" },
+        "receiverAddress": { "type": "string" },
+        "senderAddress": { "type": "string" },
+        "amount": { "type": "string" },
+        "token": { "type": "string" },
+        "blockNumber": { "type": "string" },
+        "status": { "type": "string", "enum": ["VERIFIED"] },
+        "verificationEngine": { "type": "string" },
+        "callbackStatus": { "type": "string", "enum": ["delivered", "failed", "none"] },
+        "callbackSigned": { "type": "boolean" },
+        "callbackTarget": { "type": "string" },
+        "callbackHttpCode": { "type": "number" },
+        "callbackDeliveredAt": { "type": "string" },
+        "callbackError": { "type": "string" },
+        "returnUrl": { "type": "string" },
+        "createdByUserId": { "type": "string" }
+      },
+      "required": ["id", "verifiedAt", "uniqueId", "merchantDomain", "txHash", "receiverAddress", "senderAddress", "amount", "token", "blockNumber", "status"]
+    },
+    "GatewayPaymentSession": {
+      "title": "GatewayPaymentSession",
+      "description": "Server-signed checkout session link payload.",
+      "type": "object",
+      "properties": {
+        "sid": { "type": "string" },
+        "uniqueId": { "type": "string" },
+        "receiverAddress": { "type": "string" },
+        "amount": { "type": "string" },
+        "token": { "type": "string" },
+        "merchantName": { "type": "string" },
+        "merchantDomain": { "type": "string" },
+        "callbackUrl": { "type": "string" },
+        "returnUrl": { "type": "string" },
+        "createdByUserId": { "type": "string" },
+        "isDemo": { "type": "boolean" },
+        "sessionToken": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "expiresAt": { "type": "string" }
+      },
+      "required": ["sid", "uniqueId", "receiverAddress", "amount", "token", "merchantName", "merchantDomain", "isDemo", "sessionToken", "createdAt", "expiresAt"]
+    },
+    "GatewayDemoOrder": {
+      "title": "GatewayDemoOrder",
+      "description": "Sandbox simulator demo invoice order.",
+      "type": "object",
+      "properties": {
+        "uniqueId": { "type": "string" },
+        "receiverAddress": { "type": "string" },
+        "amount": { "type": "string" },
+        "token": { "type": "string" },
+        "merchantName": { "type": "string" },
+        "callbackUrl": { "type": "string" },
+        "returnUrl": { "type": "string" },
+        "sessionToken": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["uniqueId", "receiverAddress", "amount", "token", "merchantName", "createdAt"]
+    },
+    "GatewayDemoCallback": {
+      "title": "GatewayDemoCallback",
+      "description": "Sandbox webhook callback delivery log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "receivedAt": { "type": "string" },
+        "target": { "type": "string" },
+        "httpCode": { "type": "number" },
+        "signed": { "type": "boolean" },
+        "payload": { "type": "object" }
+      },
+      "required": ["id", "receivedAt", "target", "httpCode", "signed", "payload"]
+    },
+    "GatewayRequestLog": {
+      "title": "GatewayRequestLog",
+      "description": "Server-recorded API gateway request audit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "method": { "type": "string" },
+        "endpoint": { "type": "string" },
+        "httpStatus": { "type": "number" },
+        "outcome": { "type": "string", "enum": ["allowed", "blocked", "error"] },
+        "authMode": { "type": "string", "enum": ["merchant_key", "env_key", "sandbox_demo", "public"] },
+        "clientIpMasked": { "type": "string" },
+        "detail": { "type": "string" }
+      },
+      "required": ["id", "timestamp", "method", "endpoint", "httpStatus", "outcome", "authMode", "clientIpMasked", "detail"]
+    },
+    "GatewayConfigDoc": {
+      "title": "GatewayConfigDoc",
+      "description": "Server-only gateway settings, admin passcode hash, and runtime HMAC secret configuration.",
+      "type": "object",
+      "properties": {
+        "enforceRedirectWhitelist": { "type": "boolean" },
+        "requireMerchantKey": { "type": "boolean" },
+        "updatedAt": { "type": "string" }
+      }
     }
   },
   "firestore": {
     "/payment_backups/{backupId}": {
       "schema": { "$ref": "#/entities/PaymentBackup" },
       "description": "Owner-scoped immutable Firestore backup archive of verified BEP-20 payment history."
+    },
+    "/gateway_users/{userId}": {
+      "schema": { "$ref": "#/entities/GatewayUser" },
+      "description": "Server-only admin and merchant user accounts (Firebase Admin SDK only; client access denied)."
+    },
+    "/gateway_keys/{keyId}": {
+      "schema": { "$ref": "#/entities/GatewayKey" },
+      "description": "Server-only hashed Merchant API keys (Firebase Admin SDK only; client access denied)."
+    },
+    "/gateway_whitelist/{entryId}": {
+      "schema": { "$ref": "#/entities/GatewayWhitelistEntry" },
+      "description": "Server-only redirect and callback domain whitelist (Firebase Admin SDK only; client access denied)."
+    },
+    "/gateway_ledger/{paymentId}": {
+      "schema": { "$ref": "#/entities/GatewayLedgerRecord" },
+      "description": "Server-only verified BEP-20 payment ledger (Firebase Admin SDK only; client access denied)."
+    },
+    "/gateway_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/GatewayPaymentSession" },
+      "description": "Server-only signed checkout payment sessions (Firebase Admin SDK only; client access denied)."
+    },
+    "/gateway_demo_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/GatewayDemoOrder" },
+      "description": "Server-only sandbox simulator orders (Firebase Admin SDK only; client access denied)."
+    },
+    "/gateway_demo_callbacks/{callbackId}": {
+      "schema": { "$ref": "#/entities/GatewayDemoCallback" },
+      "description": "Server-only sandbox callback delivery logs (Firebase Admin SDK only; client access denied)."
+    },
+    "/gateway_request_logs/{logId}": {
+      "schema": { "$ref": "#/entities/GatewayRequestLog" },
+      "description": "Server-only gateway API audit logs (Firebase Admin SDK only; client access denied)."
+    },
+    "/gateway_config/{configId}": {
+      "schema": { "$ref": "#/entities/GatewayConfigDoc" },
+      "description": "Server-only gateway policy settings, admin passcode hash, and HMAC signing secret (Firebase Admin SDK only; client access denied)."
     }
   }
 }

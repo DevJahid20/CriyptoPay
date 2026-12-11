@@ -56,6 +56,17 @@ function loadOrCreatePersistentFallbackSecret(): string {
   return generated;
 }
 
+export function setRuntimeSessionSecret(secret: string): void {
+  const clean = secret.trim();
+  if (clean.length >= 32) {
+    globalForSecret.__jahidXRuntimeFallbackSecret = clean;
+  }
+}
+
+export function getCurrentFallbackSessionSecret(): string {
+  return loadOrCreatePersistentFallbackSecret();
+}
+
 function getSessionSecret(): string {
   return (
     process.env.JAHID_X_SESSION_SECRET?.trim() ||

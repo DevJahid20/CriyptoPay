@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  getGatewayState,
+  ensureGatewayState,
   parseJsonBodySafe,
+  persistKeyDelete,
+  persistKeyUpsert,
   requireAdminAuth,
   sanitizeMerchantKey,
-  saveMerchantKeys,
   withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
@@ -13,7 +14,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireAdminAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 
@@ -45,7 +46,7 @@ export async function PATCH(
     target.label = lbl;
   }
 
-  saveMerchantKeys(state);
+  await persistKeyUpsert(state, target);
   return NextResponse.json({ key: sanitizeMerchantKey(target) });
   });
 }
@@ -55,7 +56,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireAdminAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 
@@ -65,7 +66,7 @@ export async function DELETE(
     return NextResponse.json({ error: 'Merchant key not found.' }, { status: 404 });
   }
   state.merchantKeys = state.merchantKeys.filter((k) => k.id !== id);
-  saveMerchantKeys(state);
+  await persistKeyDelete(state, id);
   return NextResponse.json({ ok: true });
   });
 }

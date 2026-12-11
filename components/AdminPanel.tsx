@@ -81,6 +81,13 @@ interface AdminOverviewResponse {
   payments: VerifiedPaymentRecord[];
   sessions: AdminSessionSummary[];
   requestLogs: GatewayRequestLogEntry[];
+  firestoreStatus?: {
+    connected: boolean;
+    projectId: string;
+    databaseId: string;
+    permissionDenied: boolean;
+    lastError?: string;
+  };
 }
 
 type AdminTab = 'payments' | 'requests' | 'users' | 'keys' | 'whitelist' | 'policy';
@@ -1057,6 +1064,30 @@ export function AdminPanel() {
           </button>
         </div>
       </div>
+
+      {overview.firestoreStatus?.permissionDenied && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-sm text-amber-950"
+        >
+          <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-semibold">
+              Firebase Firestore Write Permission Needed ({overview.firestoreStatus.projectId})
+            </p>
+            <p className="text-xs text-amber-900 leading-relaxed">
+              The server could not write to Firestore database{' '}
+              <code className="font-mono font-semibold">
+                {overview.firestoreStatus.databaseId}
+              </code>{' '}
+              (PERMISSION_DENIED). Grant the server&apos;s runtime service account the{' '}
+              <code className="font-mono font-semibold">roles/datastore.user</code> IAM role in
+              Google Cloud IAM so all merchant accounts, API keys, and payment records save
+              permanently to Firestore.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Executive Metrics Strip */}
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-slate-200">

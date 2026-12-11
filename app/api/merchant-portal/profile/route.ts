@@ -2,17 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { hashAdminPasscode, sanitizeAdminUser } from '@/lib/adminStore';
 import { isValidBscAddress, sanitizeDomain } from '@/lib/bscVerifier';
 import {
-  getGatewayState,
+  ensureGatewayState,
   parseJsonBodySafe,
+  persistSessionRecord,
+  persistUserUpsert,
   requireMerchantPortalAuth,
-  saveAdminUsers,
-  savePaymentSessions,
   withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
 export async function PATCH(req: NextRequest) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireMerchantPortalAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 
@@ -75,18 +75,19 @@ export async function PATCH(req: NextRequest) {
   me.name = nextName;
   me.merchantName = nextMerchantName;
   me.lastActiveAt = new Date().toISOString();
-  saveAdminUsers(state);
+  await persistUserUpsert(state, me);
 
-  let sessionsUpdated = false;
+  const updatedSessions: typeof state.paymentSessions = [];
   state.paymentSessions = state.paymentSessions.map((s) => {
     if (s.createdByUserId === me.id) {
-      sessionsUpdated = true;
-      return { ...s, merchantName: nextMerchantName };
+      const updated = { ...s, merchantName: nextMerchantName };
+      updatedSessions.push(updated);
+      return updated;
     }
     return s;
   });
-  if (sessionsUpdated) {
-    savePaymentSessions(state);
+  for (const sess of updatedSessions) {
+    await persistSessionRecord(state, sess);
   }
 
   return NextResponse.json({ user: sanitizeAdminUser(me) });

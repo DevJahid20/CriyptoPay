@@ -7,11 +7,12 @@ import {
 } from '@/lib/adminStore';
 import { isValidBscAddress, sanitizeDomain } from '@/lib/bscVerifier';
 import {
-  getGatewayState,
+  ensureGatewayState,
   parseJsonBodySafe,
+  persistKeyUpsert,
+  persistUserDelete,
+  persistUserUpsert,
   requireAdminAuth,
-  saveAdminUsers,
-  saveMerchantKeys,
   withApiErrorGuard,
 } from '@/lib/gatewayServer';
 
@@ -20,7 +21,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireAdminAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 
@@ -117,7 +118,7 @@ export async function PATCH(
   target.name = nextName;
   target.role = nextRole;
   target.status = nextStatus;
-  saveAdminUsers(state);
+  await persistUserUpsert(state, target);
   return NextResponse.json({ user: sanitizeAdminUser(target) });
   });
 }
@@ -127,7 +128,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   return withApiErrorGuard(async () => {
-    const state = getGatewayState();
+    const state = await ensureGatewayState({ force: true });
     const authCheck = requireAdminAuth(req, state);
     if (!authCheck.ok) return authCheck.response;
 
@@ -152,18 +153,19 @@ export async function DELETE(
   }
 
   state.adminUsers = state.adminUsers.filter((u) => u.id !== target.id);
-  saveAdminUsers(state);
+  await persistUserDelete(state, target.id);
 
-  let keysChanged = false;
+  const revokedKeys: typeof state.merchantKeys = [];
   state.merchantKeys = state.merchantKeys.map((k) => {
     if (k.userId === target.id && k.status === 'active') {
-      keysChanged = true;
-      return { ...k, status: 'revoked' };
+      const updated = { ...k, status: 'revoked' as const };
+      revokedKeys.push(updated);
+      return updated;
     }
     return k;
   });
-  if (keysChanged) {
-    saveMerchantKeys(state);
+  for (const rk of revokedKeys) {
+    await persistKeyUpsert(state, rk);
   }
 
   return NextResponse.json({ ok: true });
